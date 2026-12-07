@@ -2,4 +2,4 @@
 -r tests/unit/requirements.txt
 ansible-core>=2.22.0
 ruff>=0.17.6
-cryptography>=50.0.2
+cryptography>=51.0.1
