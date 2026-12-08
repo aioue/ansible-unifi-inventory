@@ -1,5 +1,7 @@
-# Every Dependabot PR, including major and aiounifi integer releases, is queued
-# for auto-merge and lands once the required CI checks pass.
+# bot-pr-merge.yml merges every Dependabot PR, majors and aiounifi integer
+# releases included, once all checks pass. The cooldown makes a release survive
+# a few days before it is proposed: most compromised packages are pulled within
+# that window. Security updates ignore it.
 version: 2
 updates:
   - package-ecosystem: github-actions
@@ -10,6 +12,8 @@ updates:
       time: "09:00"
       timezone: Europe/London
     open-pull-requests-limit: 5
+    cooldown:
+      default-days: 7
     labels: [dependencies, github-actions]
     groups:
       github-actions:
@@ -26,6 +30,10 @@ updates:
       time: "09:00"
       timezone: Europe/London
     open-pull-requests-limit: 5
+    cooldown:
+      default-days: 7
+      semver-patch-days: 3
+      semver-major-days: 14
     labels: [dependencies, python]
     allow:
       - dependency-type: direct
@@ -40,6 +48,10 @@ updates:
       time: "09:00"
       timezone: Europe/London
     open-pull-requests-limit: 5
+    cooldown:
+      default-days: 7
+      semver-patch-days: 3
+      semver-major-days: 14
     labels: [dependencies, python]
     commit-message:
       prefix: chore
