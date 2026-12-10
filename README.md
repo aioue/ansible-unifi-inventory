@@ -123,7 +123,7 @@ Typical client variables:
 }
 ```
 
-Clients can also expose IPv6 addresses, upstream AP/switch MACs, `switch_port`, reservation address, guest/blocked status, lifecycle timestamps, and manufacturer information. Devices expose model, type, firmware, adoption/state, uptime, available firmware updates, uplink, PoE port, temperature, outlet, and system-stat information when reported. Optional variables are omitted when unavailable. Inspect a host with `ansible-inventory --host HOST` before using optional fields in expressions.
+Clients can also expose IPv6 addresses, upstream AP/switch MACs, `switch_port`, reservation address, guest/blocked status, lifecycle timestamps, and manufacturer information. Devices expose model, type, firmware, adoption/state, uptime, available firmware updates, uplink, PoE port, temperature, outlet, and system-stat information when reported. A gateway's `ansible_host` is its LAN address, not the WAN address UniFi reports in `ip`. Optional variables are omitted when unavailable. Inspect a host with `ansible-inventory --host HOST` before using optional fields in expressions.
 
 ## Filtering and composed groups
 
@@ -179,7 +179,7 @@ Use separate inventory sources for different controllers or sites. Ensure connec
 ## Troubleshooting
 
 - Authentication failures: check the account, permissions, credential mode, and TOTP seed. Inventory caching reduces repeated password logins and controller rate limits.
-- Certificate failures: trust the controller CA and use a URL matching its certificate.
+- Certificate failures: trust the controller CA and use a URL matching its certificate. The error reads "TLS connection to the UniFi controller failed".
 - Empty inventory: check `site`, `last_seen_minutes`, exclusion switches, and filters. Devices require `include_devices: true`.
 - Stale data: reduce `cache_timeout` or set `cache: false` for a fresh read.
 - Timeouts: check controller reachability and `api_timeout`.

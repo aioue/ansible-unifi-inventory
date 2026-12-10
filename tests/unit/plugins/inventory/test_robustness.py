@@ -9,7 +9,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import aiohttp
 import pytest
-from aiounifi.errors import BadGateway, Forbidden, LoginRequired, RequestError, ServiceUnavailable
+from aiounifi.errors import BadGateway, Forbidden, LoginRequired, RequestError, ResponseError, ServiceUnavailable
 from ansible.errors import AnsibleError
 from ansible.inventory.data import InventoryData
 from ansible.parsing.dataloader import DataLoader
@@ -439,3 +439,48 @@ def test_session_does_not_follow_login_redirect():
             await runner.cleanup()
 
     asyncio.run(scenario())
+
+
+@pytest.mark.parametrize(
+    ("cause", "expected"),
+    [
+        (aiohttp.ClientSSLError(None, OSError("certificate verify failed")), "TLS connection"),
+        (aiohttp.ClientConnectorError(MagicMock(ssl=None), OSError("refused")), "Cannot connect"),
+        (aiohttp.ClientConnectionError(), "Cannot connect"),
+    ],
+)
+def test_wrapped_connection_failures_get_a_specific_message(plugin, cause, expected):
+    error = request_error(cause)
+    message = str(plugin._controller_error(error))
+    assert expected in message
+    # Exception text can name certificate subjects or hosts; it is not echoed.
+    assert "refused" not in message and "verify failed" not in message
+
+
+def test_gateway_uses_lan_address_not_wan_address(plugin):
+    device = SimpleNamespace(
+        ip="198.51.100.7",
+        name="Gateway",
+        type="udm",
+        model="UCGMAX",
+        raw={"ip": "198.51.100.7", "lan_ip": "192.168.1.1"},
+    )
+    host = plugin._build_device_host(MAC, device)
+    assert host["hostvars"]["ansible_host"] == "192.168.1.1"
+    assert host["hostvars"]["ip"] == "192.168.1.1"
+    assert "198.51.100.7" not in json.dumps(host["hostvars"])
+
+
+@pytest.mark.parametrize("lan_ip", [None, "", "not-an-ip", 5, "0.0.0.0", "169.254.1.1"])
+def test_device_ignores_missing_or_unusable_lan_ip(plugin, lan_ip):
+    device = SimpleNamespace(ip="192.168.1.5", name="AP", type="uap", model="U6", raw={"lan_ip": lan_ip})
+    assert plugin._build_device_host(MAC, device)["hostvars"]["ansible_host"] == "192.168.1.5"
+
+
+def test_http_429_on_a_read_is_reported_as_throttling(plugin):
+    message = str(plugin._controller_error(ResponseError("Call https://controller.test/x received 429")))
+    assert "HTTP 429" in message and "controller.test" not in message
+    # Other statuses stay generic and keep not echoing the text.
+    assert str(plugin._controller_error(ResponseError("Call https://controller.test/x received 4290"))) == (
+        "UniFi API request failed (ResponseError)"
+    )
