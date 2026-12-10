@@ -4,6 +4,12 @@ on:
   pull_request:
   # Started by bot-pr-merge.yml after a Dependabot merge, which raises no push.
   workflow_dispatch:
+  # Daily run on main. The "latest" leg resolves the newest aiounifi and
+  # ansible-core, which Dependabot no longer proposes (see dependabot.yml), so a
+  # new release that breaks the plugin shows up within a day. The odd minute
+  # avoids the top-of-hour load on GitHub's scheduler.
+  schedule:
+    - cron: "23 5 * * *"
   push:
     branches: [main]
 

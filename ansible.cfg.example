@@ -12,3 +12,9 @@ cache = true
 cache_plugin = ansible.builtin.jsonfile
 cache_timeout = 30
 cache_connection = .cache/unifi_inventory
+
+# Fail the run when a source cannot be parsed (a controller outage, a bad
+# credential, or an incompatible aiounifi) instead of continuing with an empty
+# inventory and a warning. With several inventory sources this also fails the
+# run when only one of them is down.
+any_unparsed_is_failed = True

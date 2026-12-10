@@ -12,7 +12,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 import yaml
-from ansible.errors import AnsibleError
+from ansible.errors import AnsibleError, AnsibleParserError
 from ansible.inventory.data import InventoryData
 from ansible.parsing.dataloader import DataLoader
 
@@ -20,6 +20,7 @@ from ansible_collections.aioue.network.plugins.inventory.unifi import (
     InventoryModule,
     _build_outlets,
     _build_poe_ports,
+    _installed_version,
     _inventory_value,
     _iter_handler_items,
     _login_rate_limit_message,
@@ -1186,3 +1187,48 @@ def test_fetch_from_controller_rejects_empty_fetch_selection() -> None:
     with patch.object(plugin, "get_option", side_effect=options.get):
         with pytest.raises(AnsibleError, match="Nothing to fetch"):
             plugin._run_async(plugin._fetch_from_controller())
+
+
+UNIFI_MODULE = "ansible_collections.aioue.network.plugins.inventory.unifi"
+
+
+def _parse_without_dependencies(tmp_path: Path) -> None:
+    inventory_file = tmp_path / "unifi.yml"
+    inventory_file.write_text("plugin: aioue.network.unifi\nurl: https://192.168.1.1\n", encoding="utf-8")
+    with patch(f"{UNIFI_MODULE}.BaseInventoryPlugin.parse"):
+        InventoryModule().parse(MagicMock(), MagicMock(), str(inventory_file))
+
+
+def test_parse_hints_install_when_aiounifi_is_missing(tmp_path: Path) -> None:
+    with (
+        patch(f"{UNIFI_MODULE}.HAS_AIOUNIFI", False),
+        patch(f"{UNIFI_MODULE}.AIOUNIFI_IMPORT_ERROR", ModuleNotFoundError("No module named 'aiounifi'")),
+        patch(f"{UNIFI_MODULE}._installed_version", return_value=None),
+        pytest.raises(AnsibleError, match="pip install aiounifi aiohttp"),
+    ):
+        _parse_without_dependencies(tmp_path)
+
+
+def test_parse_reports_incompatible_aiounifi_when_import_fails(tmp_path: Path) -> None:
+    versions = {"aiounifi": "999", "aiohttp": "3.14.5"}
+    with (
+        patch(f"{UNIFI_MODULE}.HAS_AIOUNIFI", False),
+        patch(
+            f"{UNIFI_MODULE}.AIOUNIFI_IMPORT_ERROR",
+            ImportError("cannot import name 'ApiRequest' from 'aiounifi.models.api'"),
+        ),
+        patch(f"{UNIFI_MODULE}._installed_version", side_effect=versions.get),
+        pytest.raises(AnsibleParserError) as excinfo,
+    ):
+        _parse_without_dependencies(tmp_path)
+
+    message = str(excinfo.value)
+    assert "aiounifi 999" in message
+    assert "cannot import name 'ApiRequest'" in message
+    assert "not compatible" in message
+    assert "pip install" not in message
+
+
+def test_installed_version_returns_none_for_missing_distribution() -> None:
+    assert _installed_version("aioue-no-such-distribution") is None
+    assert _installed_version("pytest")

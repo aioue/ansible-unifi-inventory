@@ -1,7 +1,19 @@
-# bot-pr-merge.yml merges every Dependabot PR, majors and aiounifi integer
-# releases included, once all checks pass. The cooldown makes a release survive
-# a few days before it is proposed: most compromised packages are pulled within
-# that window. Security updates ignore it.
+# Dependency policy.
+# The floors in requirements.txt (aiounifi, aiohttp, PyYAML, pyotp) and the
+# ansible-core floor in requirements-dev.txt are what README.md and
+# meta/runtime.yml promise users, and CI's "minimum" leg installs exactly those
+# floors. A bot raising them would silently drop support, so they are excluded
+# below and raised by hand in a release, together with README.md and
+# meta/runtime.yml. The newest releases (aiounifi ships an integer release
+# about weekly) are covered by the scheduled CI run, whose "latest" leg
+# resolves them. GitHub documents `ignore` as applying to security updates as
+# well as version updates, so Dependabot will not open a security PR for these
+# packages: raise the floor by hand when a Dependabot alert (alerts are
+# unaffected) names one. Dev tools and Actions keep updating.
+# bot-pr-merge.yml merges minor and patch updates once checks pass; majors wait
+# for review. The cooldown makes a release survive a few days before it is
+# proposed: most compromised packages are pulled within that window. Security
+# updates ignore it.
 version: 2
 updates:
   - package-ecosystem: github-actions
@@ -37,6 +49,12 @@ updates:
     labels: [dependencies, python]
     allow:
       - dependency-type: direct
+    ignore:
+      - dependency-name: aiounifi
+      - dependency-name: aiohttp
+      - dependency-name: pyyaml
+      - dependency-name: pyotp
+      - dependency-name: ansible-core
     commit-message:
       prefix: chore
       include: scope
