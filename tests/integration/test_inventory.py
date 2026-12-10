@@ -409,6 +409,25 @@ def test_unreachable_controller_is_reported_as_a_connection_failure(inventory_cl
     assert "Cannot connect to the UniFi controller" in result.stderr
 
 
+def test_https_url_on_plain_http_port_reports_a_handshake_failure(inventory_cli):
+    # A real plain-HTTP listener, so the test follows whatever exception class the
+    # installed aiohttp raises for this mistake. validate_certs is already false in
+    # inventory_cli, so the validate_certs hint would be wrong advice here.
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), BaseHTTPRequestHandler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        result, _hosts = inventory_cli(url=f"https://127.0.0.1:{server.server_address[1]}")
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert result.returncode != 0
+    assert "TLS connection to the UniFi controller failed during the handshake" in result.stderr
+    assert "validate_certs" not in result.stderr
+
+
 def test_persistent_cache_reuses_then_refreshes(controller, inventory_cli, tmp_path):
     options = dict(
         cache=True,
