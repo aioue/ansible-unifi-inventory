@@ -58,6 +58,7 @@ def controller(tmp_path):
         requests=[],
         logins=0,
         status=200,
+        login_status=None,
         transient_reads=0,
         malformed=False,
         response_mode="",
@@ -75,6 +76,8 @@ def controller(tmp_path):
         if request.path == "/api/auth/login":
             state.logins += 1
             payload = await request.json()
+            if state.login_status is not None:
+                return web.json_response({}, status=state.login_status)
             if state.status == 429:
                 return web.json_response({"code": "AUTHENTICATION_FAILED_LIMIT_REACHED"}, status=429)
             if payload.get("username") != "test-admin" or payload.get("password") != "test-password":
@@ -139,6 +142,19 @@ def controller(tmp_path):
                             "ip": "192.0.2.12",
                             "type": "uap",
                             "model": "U6",
+                            "version": "1.0",
+                            "state": 1,
+                            "uplink": {},
+                        },
+                        {
+                            # A gateway reports its WAN address in ip and its LAN address in lan_ip.
+                            "_id": "test-gw",
+                            "mac": "00:11:22:33:44:99",
+                            "name": "Gateway",
+                            "ip": "198.51.100.7",
+                            "lan_ip": "192.0.2.1",
+                            "type": "udm",
+                            "model": "UCGMAX",
                             "version": "1.0",
                             "state": 1,
                             "uplink": {},
@@ -247,7 +263,10 @@ def test_password_inventory_collision_and_constructed_options(controller, invent
         groups={"servers": "vlan == 10"},
     )
     assert result.returncode == 0, result.stderr
-    assert set(hosts) == {"NAS__001122334455", "NAS__001122334466", "Office_AP"}
+    assert set(hosts) == {"NAS__001122334455", "NAS__001122334466", "Office_AP", "Gateway"}
+    assert hosts["Gateway"]["ansible_host"] == "192.0.2.1"
+    assert "198.51.100.7" not in json.dumps(hosts)
+    assert hosts["Office_AP"]["ansible_host"] == "192.0.2.12"
     assert hosts["NAS__001122334455"]["ansible_host"] == "192.0.2.10"
     assert hosts["NAS__001122334455"]["derived"] == "192.0.2.10"
     assert hosts["NAS__001122334455"]["sw_mac"] == "00:11:22:33:44:88"
@@ -315,6 +334,16 @@ def test_auth_failures_do_not_retry_login(controller, inventory_cli, status, exp
     assert controller.logins == 1
 
 
+def test_login_forbidden_names_credentials_not_site_permission(controller, inventory_cli):
+    # UniFi OS answers a wrong password with 403 at login. Observed on a live controller.
+    controller.login_status = 403
+    result, _hosts = inventory_cli()
+    assert result.returncode != 0
+    assert "rejected the login" in result.stderr
+    assert "not authorized to read" not in result.stderr
+    assert controller.logins == 1
+
+
 def test_read_retries_preserve_login(controller, inventory_cli):
     controller.transient_reads = 1
     result, hosts = inventory_cli()
@@ -369,7 +398,15 @@ def test_invalid_session_and_tls_validation(controller, inventory_cli):
     assert "Session token expired or invalid" in result.stderr
     result, _hosts = inventory_cli(validate_certs=True)
     assert result.returncode != 0
+    assert "TLS connection to the UniFi controller failed" in result.stderr
     assert controller.logins == 0
+
+
+def test_unreachable_controller_is_reported_as_a_connection_failure(inventory_cli):
+    # Port 9 (discard) on loopback refuses connections quickly.
+    result, _hosts = inventory_cli(url="https://127.0.0.1:9")
+    assert result.returncode != 0
+    assert "Cannot connect to the UniFi controller" in result.stderr
 
 
 def test_persistent_cache_reuses_then_refreshes(controller, inventory_cli, tmp_path):

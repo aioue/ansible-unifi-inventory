@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+**Inventory:**
+
+- Use a gateway's LAN address (`lan_ip`) as its `ansible_host` and `ip`. UniFi sends the gateway's WAN address in `ip`, so a gateway used to appear under its public IP.
+- Report a rejected login as a credentials problem. UniFi OS answers a wrong username or password with HTTP 403, which was reported as "account is not authorized to read this site's inventory".
+- Name TLS certificate failures and unreachable controllers. Both used to read "UniFi API request failed (RequestError)". The messages still leave out the underlying exception text.
+- Report an HTTP 429 on a read as throttling instead of a generic request failure.
+
 ## 1.4.1 (2026-12-10)
 
 **Inventory:**

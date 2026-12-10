@@ -619,6 +619,22 @@ def _is_timeout(error: BaseException) -> bool:
     return False
 
 
+def _in_chain(error: BaseException, kinds: tuple) -> bool:
+    """True when the exception or anything in its cause/context chain is one of kinds.
+
+    aiounifi wraps aiohttp failures in RequestError, so the aiohttp class that says
+    why a request failed (TLS verification, refused connection) is on the chain.
+    """
+    seen: set[int] = set()
+    current: BaseException | None = error
+    while current is not None and id(current) not in seen:
+        if isinstance(current, kinds):
+            return True
+        seen.add(id(current))
+        current = current.__cause__ or current.__context__
+    return False
+
+
 def _iter_handler_items(handler: Any) -> Iterable[Tuple[str, Any]]:
     """Iterate (id, item) pairs from an aiounifi handler's public items() view."""
     items_fn = getattr(handler, "items", None)
@@ -1021,6 +1037,17 @@ class InventoryModule(BaseInventoryPlugin, Constructable, Cacheable):
     def _build_device_host(self, mac: str, device: Any) -> Dict[str, Any] | None:
         """Build a host dict for a UniFi device, or None if it should be skipped."""
         value = getattr(device, "ip", None)
+        # A gateway reports its WAN address in ip and its LAN address in lan_ip.
+        # ansible_host must be an address that reaches the gateway from inside the
+        # network, and the WAN address is a public IP that would also land in the
+        # inventory output and any cache. Other devices send no lan_ip.
+        raw = getattr(device, "raw", None)
+        lan_ip = raw.get("lan_ip") if isinstance(raw, dict) else None
+        if isinstance(lan_ip, str) and lan_ip:
+            try:
+                value = _usable_address(lan_ip, ipaddress.ip_address(lan_ip).version) or value
+            except TypeError, ValueError:
+                pass
         ip = _usable_address(value, ipaddress.ip_address(value).version) if value else None
         if not ip:
             return None
@@ -1373,8 +1400,24 @@ class InventoryModule(BaseInventoryPlugin, Constructable, Cacheable):
             return AnsibleError("2FA is required; configure totp_secret with the authenticator's shared secret")
         if isinstance(error, TimeoutError) or _is_timeout(error):
             return AnsibleError("UniFi API request timed out; check reachability or increase api_timeout")
+        # Checked before the generic AiounifiException branch: aiounifi reports both
+        # as a bare RequestError, which would otherwise read as an opaque failure.
+        # ClientSSLError covers certificate verification and TLS handshake failures.
+        # Neither message echoes the exception text, which can name certificate subjects.
+        if _in_chain(error, (aiohttp.ClientSSLError,)):
+            return AnsibleError(
+                "TLS connection to the UniFi controller failed; trust the controller CA "
+                "(for example with SSL_CERT_FILE) or set validate_certs: false to accept an unverified connection"
+            )
+        if _in_chain(error, (aiohttp.ClientConnectionError,)):
+            return AnsibleError("Cannot connect to the UniFi controller; check url, port and network reachability")
         if isinstance(error, AiounifiException):
             message = _login_rate_limit_message(error)
+            if message is None and re.search(r"\breceived 429\b", str(error)):
+                # aiounifi raises a plain ResponseError for a 429 without the login-limit
+                # code, for example a read throttled after a burst of runs. Only the
+                # status is matched; the message text is not echoed.
+                message = "UniFi controller answered HTTP 429 (too many requests); wait before retrying or increase inventory cache_timeout"
             return AnsibleError(message or f"UniFi API request failed ({type(error).__name__})")
         if isinstance(error, json.JSONDecodeError):
             return AnsibleError(f"UniFi API request failed ({type(error).__name__})")
@@ -1420,7 +1463,16 @@ class InventoryModule(BaseInventoryPlugin, Constructable, Cacheable):
                 session.cookie_jar.update_cookies({"TOKEN": self.token}, URL(self.url))
             else:
                 # Repeating login can lock out the account; retries are restricted to reads.
-                await controller.login()
+                try:
+                    await controller.login()
+                except Forbidden:
+                    # UniFi OS answers a wrong username or password with 403, so the
+                    # read-time wording ("not authorized to read this site") would
+                    # send the user to the account's role instead of its credentials.
+                    raise AnsibleError(
+                        "UniFi rejected the login (403 Forbidden): check username and password. "
+                        "The account may also be locked out or not allowed to sign in to this controller"
+                    ) from None
             # aiounifi97 recursively reauthenticates on persistent read401s, resetting
             # its retry flag each login. Disable that path to prevent account lockouts.
             controller.connectivity.can_retry_login = False
