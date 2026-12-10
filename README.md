@@ -198,6 +198,10 @@ python -m pip install --upgrade aiounifi aiohttp PyYAML pyotp
 
 If upgrading a copied standalone plugin, install the collection, change the inventory directive to `plugin: aioue.network.unifi`, and remove custom discovery settings for the old plugin. Review [CHANGELOG.md](CHANGELOG.md) for release-specific changes.
 
+## Agent skill
+
+[skills/ansible-unifi-inventory/SKILL.md](skills/ansible-unifi-inventory/SKILL.md) teaches coding agents (Claude Code, Codex and others that read `SKILL.md`) to configure, run and debug this plugin. It is not part of the Galaxy collection.
+
 ## Development and license
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for setup and checks, and [MAINTAINERS.md](MAINTAINERS.md) for releases.
