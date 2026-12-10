@@ -19,6 +19,8 @@ ansible-galaxy collection install aioue.network
 
 Python 3.14 or newer is required. The current baseline is Ansible Core 2.21.5, aiounifi 97, and aiohttp 3.14.5. See [requirements.txt](requirements.txt) and [meta/runtime.yml](meta/runtime.yml).
 
+CI tests these declared minimums and, daily, the newest releases of aiounifi and Ansible Core. A newer aiounifi can still break the plugin before a fix is released.
+
 Create `prod.unifi.yml`:
 
 ```yaml
@@ -181,6 +183,8 @@ Use separate inventory sources for different controllers or sites. Ensure connec
 - Empty inventory: check `site`, `last_seen_minutes`, exclusion switches, and filters. Devices require `include_devices: true`.
 - Stale data: reduce `cache_timeout` or set `cache: false` for a fresh read.
 - Timeouts: check controller reachability and `api_timeout`.
+- `Unable to parse ... as an inventory source` warning and an empty inventory: by default Ansible treats a source that fails to parse as a warning. Set `any_unparsed_is_failed = True` under `[inventory]` in `ansible.cfg` (or `ANSIBLE_INVENTORY_ANY_UNPARSED_IS_FAILED=True`) so a failure stops the run. With several inventory sources, this also fails the run when only one source is down.
+- aiounifi "not compatible" error: the installed aiounifi changed an API this collection uses. Install a release the collection was tested with, upgrade the collection, or [report it](CONTRIBUTING.md#reporting-bugs).
 
 Include version information and sanitised errors when [reporting a bug](CONTRIBUTING.md#reporting-bugs). Follow [SECURITY.md](SECURITY.md) for vulnerabilities.
 

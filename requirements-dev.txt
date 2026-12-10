@@ -1,5 +1,5 @@
 -r requirements.txt
 -r tests/unit/requirements.txt
-ansible-core>=2.22.1
+ansible-core>=2.21.5
 ruff>=0.17.6
 cryptography>=51.0.1
