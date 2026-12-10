@@ -1402,14 +1402,23 @@ class InventoryModule(BaseInventoryPlugin, Constructable, Cacheable):
             return AnsibleError("UniFi API request timed out; check reachability or increase api_timeout")
         # Checked before the generic AiounifiException branch: aiounifi reports both
         # as a bare RequestError, which would otherwise read as an opaque failure.
-        # ClientSSLError covers certificate verification and TLS handshake failures.
-        # Neither message echoes the exception text, which can name certificate subjects.
-        if _in_chain(error, (aiohttp.ClientSSLError,)):
+        # Only a certificate the client does not trust gets the validate_certs hint. Any other
+        # ClientSSLError is a failed handshake, most often an https:// URL pointed at a port
+        # that speaks plain HTTP, which validate_certs: false does not fix.
+        # No message echoes the exception text, which can name certificate subjects.
+        if _in_chain(error, (aiohttp.ClientConnectorCertificateError,)):
             return AnsibleError(
-                "TLS connection to the UniFi controller failed; trust the controller CA "
+                "TLS connection to the UniFi controller failed: certificate not trusted; trust the controller CA "
                 "(for example with SSL_CERT_FILE) or set validate_certs: false to accept an unverified connection"
             )
-        if _in_chain(error, (aiohttp.ClientConnectionError,)):
+        if _in_chain(error, (aiohttp.ClientSSLError,)):
+            return AnsibleError(
+                "TLS connection to the UniFi controller failed during the handshake; "
+                "check that url uses https:// and the port serves HTTPS"
+            )
+        # ClientConnectorError is a failure to open the connection. A connection the
+        # controller drops mid-read is not a url or port problem, so it falls through.
+        if _in_chain(error, (aiohttp.ClientConnectorError,)):
             return AnsibleError("Cannot connect to the UniFi controller; check url, port and network reachability")
         if isinstance(error, AiounifiException):
             message = _login_rate_limit_message(error)

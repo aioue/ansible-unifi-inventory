@@ -179,7 +179,8 @@ Use separate inventory sources for different controllers or sites. Ensure connec
 ## Troubleshooting
 
 - Authentication failures: check the account, permissions, credential mode, and TOTP seed. Inventory caching reduces repeated password logins and controller rate limits.
-- Certificate failures: trust the controller CA and use a URL matching its certificate. The error reads "TLS connection to the UniFi controller failed".
+- Certificate failures: trust the controller CA and use a URL matching its certificate. The error reads "TLS connection to the UniFi controller failed: certificate not trusted".
+- "TLS connection to the UniFi controller failed during the handshake": the port does not serve HTTPS, for example an `https://` URL on a plain-HTTP port. Check `url`; `validate_certs: false` does not help here.
 - Empty inventory: check `site`, `last_seen_minutes`, exclusion switches, and filters. Devices require `include_devices: true`.
 - Stale data: reduce `cache_timeout` or set `cache: false` for a fresh read.
 - Timeouts: check controller reachability and `api_timeout`.

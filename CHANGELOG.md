@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+**Inventory:**
+
+- Give the `validate_certs` hint only for an untrusted certificate. Other TLS failures, such as an `https://` URL on a port that speaks plain HTTP, now say the handshake failed and to check the URL and port.
+- Report "Cannot connect" only when the connection cannot be opened. A connection the controller drops during a read is no longer reported as a URL or port problem.
+
 ## 1.4.2 (2026-12-10)
 
 **Inventory:**

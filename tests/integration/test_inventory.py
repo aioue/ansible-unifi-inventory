@@ -398,7 +398,7 @@ def test_invalid_session_and_tls_validation(controller, inventory_cli):
     assert "Session token expired or invalid" in result.stderr
     result, _hosts = inventory_cli(validate_certs=True)
     assert result.returncode != 0
-    assert "TLS connection to the UniFi controller failed" in result.stderr
+    assert "TLS connection to the UniFi controller failed: certificate not trusted" in result.stderr
     assert controller.logins == 0
 
 
