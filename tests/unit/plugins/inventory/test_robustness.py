@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import ssl
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -444,17 +445,34 @@ def test_session_does_not_follow_login_redirect():
 @pytest.mark.parametrize(
     ("cause", "expected"),
     [
-        (aiohttp.ClientSSLError(None, OSError("certificate verify failed")), "TLS connection"),
+        (
+            aiohttp.ClientConnectorCertificateError(
+                MagicMock(ssl=True), ssl.SSLCertVerificationError("certificate verify failed")
+            ),
+            "certificate not trusted",
+        ),
+        # An https:// URL on a plain-HTTP port: validate_certs: false would not help.
+        (
+            aiohttp.ClientConnectorSSLError(MagicMock(ssl=True), ssl.SSLError("wrong version number")),
+            "during the handshake",
+        ),
         (aiohttp.ClientConnectorError(MagicMock(ssl=None), OSError("refused")), "Cannot connect"),
-        (aiohttp.ClientConnectionError(), "Cannot connect"),
     ],
 )
 def test_wrapped_connection_failures_get_a_specific_message(plugin, cause, expected):
     error = request_error(cause)
     message = str(plugin._controller_error(error))
     assert expected in message
+    if expected == "during the handshake":
+        assert "validate_certs" not in message
     # Exception text can name certificate subjects or hosts; it is not echoed.
-    assert "refused" not in message and "verify failed" not in message
+    assert "refused" not in message and "verify failed" not in message and "wrong version" not in message
+
+
+def test_dropped_connection_is_not_reported_as_unreachable(plugin):
+    message = str(plugin._controller_error(request_error(aiohttp.ServerDisconnectedError())))
+    assert "Cannot connect" not in message
+    assert "UniFi API request failed" in message
 
 
 def test_gateway_uses_lan_address_not_wan_address(plugin):
