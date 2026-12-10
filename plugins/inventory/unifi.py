@@ -227,6 +227,7 @@ keyed_groups:
 import asyncio
 import enum
 import hashlib
+import importlib.metadata
 import ipaddress
 import json
 import logging
@@ -238,7 +239,7 @@ import time
 from typing import Any, Dict, Iterable, List, Tuple
 from urllib.parse import urlsplit, urlunsplit
 
-from ansible.errors import AnsibleError
+from ansible.errors import AnsibleError, AnsibleParserError
 from ansible.plugins.inventory import BaseInventoryPlugin, Cacheable, Constructable
 from ansible_collections.community.library_inventory_filtering_v1.plugins.plugin_utils.inventory_filter import (
     filter_host,
@@ -246,6 +247,10 @@ from ansible_collections.community.library_inventory_filtering_v1.plugins.plugin
 )
 
 AuthenticationRateLimitError = None
+# Kept so parse() can report why the import failed. aiounifi releases often
+# (integer versions) and can rename or move the internal modules imported below;
+# without this, that break read as "not installed".
+AIOUNIFI_IMPORT_ERROR = None
 
 try:
     import aiohttp
@@ -336,8 +341,41 @@ try:
     from aiounifi.models.configuration import Configuration
 
     HAS_AIOUNIFI = True
-except ImportError:
+except ImportError as import_error:
     HAS_AIOUNIFI = False
+    AIOUNIFI_IMPORT_ERROR = import_error
+
+
+def _installed_version(distribution: str) -> str | None:
+    """Return the installed version of a Python distribution, or None if it is absent."""
+    try:
+        return importlib.metadata.version(distribution)
+    except Exception:
+        return None
+
+
+def _dependency_import_error() -> AnsibleError:
+    """Explain a failed aiounifi/aiohttp import.
+
+    A library that is absent needs an install hint. One that is present but
+    fails to import has changed its API since this collection was tested, and
+    saying "install it" would send the user in circles.
+    """
+    aiounifi_version = _installed_version("aiounifi")
+    aiohttp_version = _installed_version("aiohttp")
+    if aiounifi_version is None or aiohttp_version is None:
+        return AnsibleError(
+            "The UniFi inventory plugin requires the 'aiounifi' and 'aiohttp' Python libraries. "
+            "Install them with: pip install aiounifi aiohttp"
+        )
+    return AnsibleParserError(
+        f"The installed aiounifi {aiounifi_version} (aiohttp {aiohttp_version}) could not be imported "
+        f"by the UniFi inventory plugin: {AIOUNIFI_IMPORT_ERROR!r}. This aiounifi release is not "
+        "compatible with this version of the aioue.network collection. Install an aiounifi release "
+        "the collection was tested with (see requirements.txt for the minimum), upgrade the "
+        "collection, or report the problem at https://github.com/aioue/ansible-unifi-inventory/issues."
+    )
+
 
 VALID_PLUGIN_NAMES = ("aioue.network.unifi",)
 
@@ -629,10 +667,7 @@ class InventoryModule(BaseInventoryPlugin, Constructable, Cacheable):
         super().parse(inventory, loader, path, cache)
 
         if not HAS_AIOUNIFI:
-            raise AnsibleError(
-                "The UniFi inventory plugin requires the 'aiounifi' and 'aiohttp' Python libraries. "
-                "Install them with: pip install aiounifi aiohttp"
-            )
+            raise _dependency_import_error()
 
         self._read_config_data(path)
 
