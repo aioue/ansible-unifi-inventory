@@ -24,6 +24,6 @@ jobs:
     uses: aioue/.github/.github/workflows/bot-pr-merge.yml@main
     with:
       dispatch: ci.yml
-      # Every update merges once CI passes, majors and aiounifi integer
-      # releases included: CI runs the full test and ansible-test suites.
-      merge-majors: true
+      # Minor and patch updates merge once CI passes. Majors wait for review:
+      # the CI run covers the tests, but a major can change behaviour they miss.
+      merge-majors: false

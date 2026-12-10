@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+**Inventory:**
+
+- Report an aiounifi that is installed but cannot be imported as an incompatible release. The error names the installed aiounifi and aiohttp versions and the original import error. It used to say to install aiounifi, which hid an API change in a new aiounifi release.
+
+**Maintenance:**
+
+- Restore the dependency floors that Dependabot had raised: aiounifi 97, PyYAML 6.0.3, pyotp 2.10.0 and Ansible Core 2.21.5. CI's minimum run now tests what the README and `meta/runtime.yml` promise. Dependabot no longer proposes version updates for these packages, so raise them by hand in a release.
+- Run CI daily on main so a new aiounifi or Ansible Core release that breaks the plugin shows up within a day.
+- Leave major Dependabot updates for review. Minor and patch updates still merge once checks pass.
+- Document `any_unparsed_is_failed` so a source that fails to parse stops the run.
+
 ## 1.4.0 (2026-10-22)
 
 **Inventory:**
