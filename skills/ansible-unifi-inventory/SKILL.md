@@ -119,7 +119,8 @@ Match the error text, then fix the cause, not the symptom. Older releases word s
 | `2FA is required; configure totp_secret ...` | The account has 2FA or is an SSO account. Supply the Base32 seed as `totp_secret` |
 | `Session token expired or invalid ...` | The `TOKEN` cookie expired, or an API key was passed as `token`. Switch to password login |
 | `UniFi account is not authorized to read this site's inventory` | The account lacks Network access for that site, or `site` is wrong. On 1.4.1 and older a wrong password also shows this |
-| `TLS connection to the UniFi controller failed ...` | Untrusted or mismatched certificate. Trust the CA with `SSL_CERT_FILE`, or use a URL the certificate names |
+| `TLS connection to the UniFi controller failed: certificate not trusted ...` | Untrusted or mismatched certificate. Trust the CA with `SSL_CERT_FILE`, or use a URL the certificate names |
+| `TLS connection to the UniFi controller failed during the handshake ...` | The port does not serve HTTPS, for example an `https://` URL on a plain-HTTP port. Fix `url`; `validate_certs: false` does not help (1.4.3+) |
 | `Cannot connect to the UniFi controller ...` / `... timed out ...` | Wrong host or port, no route (VPN, VLAN, firewall), or a slow controller. Raise `api_timeout` only after reachability is confirmed |
 | `UniFi API request failed (RequestError)` | On 1.4.1 and older this covers TLS and connection failures. Re-run with `-vvv`; check TLS trust, `url` and reachability |
 | `HTTP 429 (too many requests)` or a login rate-limit message | Too many logins or reads. Wait, enable caching or raise `cache_timeout`; do not retry in a loop |
