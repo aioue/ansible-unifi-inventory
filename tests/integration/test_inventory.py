@@ -7,6 +7,7 @@ import datetime
 import ipaddress
 import json
 import os
+import re
 import ssl
 import subprocess
 import sys
@@ -65,12 +66,25 @@ def controller(tmp_path):
         require_totp=False,
         secret="JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP",
         token="fixture-session",
+        # When set, every request must carry this X-API-KEY header and no session is needed.
+        api_key=None,
+        seen=[],
         runner=None,
         site=None,
     )
 
     async def handle(request):
         state.requests.append((request.method, request.path, request.cookies.get("TOKEN")))
+        state.seen.append(
+            SimpleNamespace(
+                method=request.method,
+                path=request.path,
+                api_key=request.headers.get("X-API-KEY"),
+                cookie=request.headers.get("Cookie"),
+            )
+        )
+        if state.api_key is not None and request.headers.get("X-API-KEY") != state.api_key:
+            return web.json_response({}, status=401)
         if request.path == "/":
             return web.Response(text="UniFi OS")
         if request.path == "/api/auth/login":
@@ -91,7 +105,7 @@ def controller(tmp_path):
             return response
         if not request.path.startswith("/proxy/network/api/s/default/"):
             return web.json_response({}, status=404)
-        if request.cookies.get("TOKEN") != state.token:
+        if state.api_key is None and request.cookies.get("TOKEN") != state.token:
             return web.json_response({}, status=401)
         if state.status != 200:
             return web.json_response({}, status=state.status)
@@ -225,7 +239,8 @@ def inventory_cli(tmp_path, controller):
     collections = os.environ.get("UNIFI_TEST_COLLECTIONS_PATH", str(ROOT / "tests/_ansible_collections"))
     env.update(ANSIBLE_CONFIG=str(config), ANSIBLE_COLLECTIONS_PATH=collections)
 
-    def run(**options):
+    def run(environment=None, flags=(), **options):
+        """Run ansible-inventory. An option set to None is left out of the inventory file."""
         settings = dict(
             plugin="aioue.network.unifi",
             url=controller.url,
@@ -234,21 +249,24 @@ def inventory_cli(tmp_path, controller):
             validate_certs=False,
         )
         settings.update(options)
-        source.write_text(yaml.safe_dump(settings))
+        source.write_text(yaml.safe_dump({key: value for key, value in settings.items() if value is not None}))
         result = subprocess.run(
-            [sys.executable, "-m", "ansible.cli.inventory", "-i", str(source), "--list"],
+            [sys.executable, "-m", "ansible.cli.inventory", "-i", str(source), "--list", *flags],
             cwd=tmp_path,
-            env=env,
+            env=env | (environment or {}),
             check=False,
             capture_output=True,
             text=True,
             timeout=30,
         )
         hosts = {}
+        # Verbose runs print their banner before the JSON document, which starts on a line of its own.
+        start = re.search(r"^\{$", result.stdout, re.MULTILINE)
+        result.document = result.stdout[start.start() :] if start else result.stdout
         if result.returncode == 0:
-            data = json.loads(result.stdout)
+            data = json.loads(result.document)
             # Inventory JSON carries a serialization profile for unsafe strings.
-            data = json.loads(result.stdout, cls=get_decoder(data["_meta"]["profile"]))
+            data = json.loads(result.document, cls=get_decoder(data["_meta"]["profile"]))
             hosts = data["_meta"]["hostvars"]
         return result, hosts
 
@@ -293,6 +311,106 @@ def test_session_token_uses_cookie_without_password_login(controller, inventory_
     assert len(hosts) == 2
     assert controller.logins == 0
     assert any(path.endswith("/stat/sta") and token == controller.token for _method, path, token in controller.requests)
+
+
+API_KEY = "fixture-Api-Key-0123456789"
+
+
+def comparable(result, hosts):
+    """The inventory without the per-request last-seen timestamps."""
+    groups = {name: group for name, group in json.loads(result.document).items() if name != "_meta"}
+    stable = {
+        name: {key: value for key, value in host.items() if not key.startswith("last_seen")}
+        for name, host in hosts.items()
+    }
+    return groups, stable
+
+
+@pytest.mark.parametrize("source", ["file", "environment"])
+def test_api_key_inventory_matches_password_inventory(controller, inventory_cli, source):
+    options = dict(include_devices=True, keyed_groups=[{"key": "vlan | string", "prefix": "kvlan"}])
+    password_result, password_hosts = inventory_cli(**options)
+    assert password_result.returncode == 0, password_result.stderr
+    expected = comparable(password_result, password_hosts)
+    controller.logins = 0
+    controller.requests.clear()
+    controller.seen.clear()
+
+    controller.api_key = API_KEY
+    credentials = {"api_key": API_KEY} if source == "file" else {}
+    result, hosts = inventory_cli(
+        username=None,
+        password=None,
+        environment={"UNIFI_API_KEY": API_KEY} if source == "environment" else None,
+        flags=("-vvv",),
+        **credentials,
+        **options,
+    )
+    assert result.returncode == 0, result.stderr
+    assert comparable(result, hosts) == expected
+    assert len(hosts) == 4
+    # No login, no session cookie, and the key on every request, the root check included.
+    assert controller.logins == 0
+    assert controller.seen
+    assert {request.path for request in controller.seen} >= {"/", "/proxy/network/api/s/default/stat/sta"}
+    assert not any(request.path == "/api/auth/login" for request in controller.seen)
+    assert all(request.api_key == API_KEY for request in controller.seen)
+    assert all(request.cookie is None for request in controller.seen)
+    assert all(token is None for _method, _path, token in controller.requests)
+    assert API_KEY not in result.stdout + result.stderr
+
+
+def test_wrong_api_key_is_a_clear_401_and_is_not_printed(controller, inventory_cli):
+    controller.api_key = API_KEY
+    wrong = "wrong-Api-Key-9876543210"
+    result, _hosts = inventory_cli(username=None, password=None, api_key=wrong, flags=("-vvv",))
+    assert result.returncode != 0
+    assert "UniFi rejected the API key (401 Unauthorized): check api_key" in result.stderr
+    assert "Authentication failed" not in result.stderr
+    assert wrong not in result.stdout + result.stderr
+    assert API_KEY not in result.stdout + result.stderr
+    # The root request is the first to be refused, so nothing else is sent.
+    assert [request.path for request in controller.seen] == ["/"]
+    assert controller.logins == 0
+
+
+def test_api_key_with_another_credential_fails_before_any_request(controller, inventory_cli):
+    controller.api_key = API_KEY
+    result, _hosts = inventory_cli(api_key=API_KEY, password="test-password", username=None)
+    assert result.returncode != 0
+    assert "api_key cannot be combined with password" in result.stderr
+    assert API_KEY not in result.stdout + result.stderr
+    result, _hosts = inventory_cli(
+        username=None, password=None, api_key=API_KEY, environment={"UNIFI_USERNAME": "stray-admin"}
+    )
+    assert result.returncode != 0
+    assert "api_key cannot be combined with username" in result.stderr
+    assert "environment" in result.stderr
+    assert "stray-admin" not in result.stdout + result.stderr
+    assert controller.seen == []
+
+
+def test_api_key_is_not_written_to_the_persistent_cache(controller, inventory_cli, tmp_path):
+    controller.api_key = API_KEY
+    options = dict(
+        username=None,
+        password=None,
+        api_key=API_KEY,
+        cache=True,
+        cache_plugin="ansible.builtin.jsonfile",
+        cache_connection=str(tmp_path / "cache"),
+        cache_timeout=3600,
+    )
+    result, hosts = inventory_cli(**options)
+    assert result.returncode == 0, result.stderr
+    cached = list((tmp_path / "cache").iterdir())
+    assert cached
+    assert all(API_KEY not in entry.read_text() for entry in cached)
+    request_count = len(controller.seen)
+    result, again = inventory_cli(**options)
+    assert result.returncode == 0, result.stderr
+    assert again == hosts
+    assert len(controller.seen) == request_count
 
 
 def test_password_with_totp(controller, inventory_cli):
