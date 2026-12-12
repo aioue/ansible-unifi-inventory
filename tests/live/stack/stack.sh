@@ -163,6 +163,8 @@ start_devices() {
     on_target mkdir -p "/tmp/unifi-live"
     to_target "$envfile" /tmp/unifi-live/emu.env
     rm -f "$envfile"
+    # $HOME is the target user's, so it expands on the target, not here.
+    # shellcheck disable=SC2016
     on_target sh -c 'mkdir -p "$HOME/unifi-live-emu" && chmod 600 /tmp/unifi-live/emu.env'
     on_target podman rm -f "$EMU_NAME" >/dev/null 2>&1 || true
     log "starting the device emulator"
