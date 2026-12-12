@@ -375,11 +375,15 @@ try:
         AuthenticationRateLimitError = None  # type: ignore[misc, assignment]
     from aiounifi.models.api import ApiRequest
     from aiounifi.models.configuration import Configuration
+    from aiounifi.models.site import SiteListRequest
 
     HAS_AIOUNIFI = True
 except ImportError as import_error:
     HAS_AIOUNIFI = False
     AIOUNIFI_IMPORT_ERROR = import_error
+
+
+_SITE_LIST_LIMIT = 10
 
 
 def _installed_version(distribution: str) -> str | None:
@@ -1564,6 +1568,36 @@ class InventoryModule(BaseInventoryPlugin, Constructable, Cacheable):
             return AnsibleError(f"UniFi API request failed ({type(error).__name__})")
         return None
 
+    async def _site_not_found_error(self, controller) -> AnsibleError | None:
+        """Tell a missing site from bad credentials after a site-scoped read got 401.
+
+        UniFi answers a read of an unknown site with 401 (api.err.NoSiteContext), which
+        aiounifi reports as LoginRequired. The site list is not site-scoped, so it still
+        answers for a valid credential. Returns None, leaving the credential message to
+        stand, when the probe fails or the site is listed. Never echoes a response body.
+        """
+        try:
+            response = await controller.request(SiteListRequest.create())
+        except Exception:
+            return None
+        data = response.get("data") if isinstance(response, dict) else None
+        if not isinstance(data, list) or not all(isinstance(record, dict) for record in data):
+            return None
+        names = [record.get("name") for record in data]
+        site = self.get_option("site")
+        if site in names:
+            return None
+        # Names are echoed to the user, so list only well-formed short IDs.
+        readable = [name for name in names if isinstance(name, str) and re.fullmatch(r"[A-Za-z0-9_.-]+", name)]
+        shown = ", ".join(readable[:_SITE_LIST_LIMIT]) or "none"
+        if len(readable) > _SITE_LIST_LIMIT:
+            shown += f" and {len(readable) - _SITE_LIST_LIMIT} more"
+        return AnsibleError(
+            f"UniFi site '{site}' was not found on this controller, or the account or API key cannot access it. "
+            f"site takes the short site name (for example default), not the display name. "
+            f"Sites this credential can read: {shown}"
+        )
+
     async def _fetch_from_controller(self) -> List[Dict[str, Any]]:
         """Fetch inventory from a UniFi OS controller."""
         from yarl import URL
@@ -1574,6 +1608,8 @@ class InventoryModule(BaseInventoryPlugin, Constructable, Cacheable):
         if not fetch_clients and not fetch_devices:
             raise AnsibleError("Nothing to fetch from UniFi: enable clients or devices")
         resolve_uplinks = fetch_clients and bool(self.get_option("resolve_uplink_names"))
+        controller = None
+        reads_started = False
 
         validate_certs = self.get_option("validate_certs")
         timeout = aiohttp.ClientTimeout(total=self.get_option("api_timeout"))
@@ -1623,6 +1659,7 @@ class InventoryModule(BaseInventoryPlugin, Constructable, Cacheable):
             controller.connectivity.can_retry_login = False
             if not controller.connectivity.is_unifi_os:
                 raise AnsibleError("This plugin requires a UniFi OS controller")
+            reads_started = True
 
             if fetch_clients:
                 await self._fetch_handler_records(controller, controller.clients)
@@ -1678,6 +1715,9 @@ class InventoryModule(BaseInventoryPlugin, Constructable, Cacheable):
             translated = self._controller_error(error)
             if translated is None:
                 raise
+            if isinstance(error, LoginRequired) and reads_started:
+                # Failure path only: one read of the site list, which is not site-scoped.
+                translated = await self._site_not_found_error(controller) or translated
             raise translated from None
         finally:
             await session.close()
