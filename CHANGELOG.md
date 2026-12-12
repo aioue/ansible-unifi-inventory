@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+**Maintenance:**
+
+- Add a live test suite (`tests/live/`) that runs the plugin against a real UniFi OS Server and Network application, with emulated devices and clients. `tests/live/stack/stack.sh up` starts it in a Lima VM. A weekly CI job, also run before each release, installs the newest UniFi OS Server and records its version and the Network application's in the job summary.
+
 ## 1.4.3 (2026-12-10)
 
 **Inventory:**

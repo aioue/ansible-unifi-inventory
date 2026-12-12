@@ -12,7 +12,13 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # The live suite against the newest UniFi OS Server, so a release does not ship
+  # a plugin that a current Network application breaks. Re-run it if the stack
+  # itself failed (a download or a slow start), rather than skipping it.
+  live:
+    uses: ./.github/workflows/live.yml
   release:
+    needs: live
     runs-on: ubuntu-latest
     permissions:
       contents: write # Creates the GitHub release and attaches the tested archive.

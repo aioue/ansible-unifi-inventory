@@ -70,6 +70,8 @@ build_ignore:
   - .pytest_cache
   - .venv
   - tests/_ansible_collections
+  # The live stack needs a VM and writes throwaway credentials to tests/live/stack/.env.
+  - tests/live
   - .sanity-tree-path
   - .sanity-tree
   - .sanity-collections

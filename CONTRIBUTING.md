@@ -12,7 +12,7 @@ source .venv/bin/activate
 bash .github/scripts/install-ci-dependencies.sh latest
 ```
 
-The dependency installer uses `requirements-dev.txt` and installs the collection dependency for source tests. Use `minimum` instead of `latest` to test declared dependency floors. No live controller is needed for the automated suite.
+The dependency installer uses `requirements-dev.txt` and installs the collection dependency for source tests. Use `minimum` instead of `latest` to test declared dependency floors. No live controller is needed for the automated suite; the optional live suite is described under [Live tests](#live-tests).
 
 ## Checks
 
@@ -36,6 +36,25 @@ The sanity helper creates a fresh temporary child directory. `SANITY_ROOT`, if s
 CI runs Ruff, source and installed-artifact tests, and Ansible sanity with minimum and latest dependency resolutions. Add tests for changed behaviour, update the plugin's `DOCUMENTATION` block for options, and record user-visible changes in `CHANGELOG.md`.
 
 Do not commit secrets, live inventory files, or `.env` files. Collection content uses GPL-3.0-or-later.
+
+## Live tests
+
+`tests/live/` runs the plugin against a real UniFi OS Server, so it catches what the fixture controller cannot: a Network application release that renames a field or changes the login. It is not part of the checks above and needs no secrets.
+
+```bash
+tests/live/stack/stack.sh up       # the first run downloads about 1.3GB
+pytest tests/live -v -rs
+tests/live/stack/stack.sh down     # stop, keeping the console for the next up
+tests/live/stack/stack.sh purge    # delete it
+```
+
+`up` needs [Lima](https://lima-vm.io) (`brew install lima`). It runs UniFi OS Server in a Lima VM named `unifi-live` with the host's own architecture, so Apple silicon runs it natively, and forwards the console to `https://127.0.0.1:11443` only. It installs the newest release-channel build from Ubiquiti's firmware API and checks its published sha256; set `UNIFI_LIVE_UOS_VERSION=6.0.24` to pin one. It then creates the owner account with a generated password, a VLAN 10 network, and a WLAN, and starts [unifi-emu](https://github.com/jamesbraid/unifi-emu) with an access point and a switch, which adopt the way hardware does. `informproxy.py` adds the clients in `clients.json` to those devices' reports, because the emulator reports none. Credentials go to `tests/live/stack/.env`, which is not committed. `stack.sh status`, `logs` and `shell` help when something does not come up.
+
+The console rate-limits logins. `up` logs in twice and a suite run three times, so running the suite again straight away can fail with "UniFi login rate limit reached"; wait a few minutes, or `purge` and `up` for a new console.
+
+The pytest header names the UniFi OS Server and Network application versions under test. Without a running stack every live test is skipped. The TOTP test also skips: UniFi OS offers two-factor login only to UI.com accounts, which a throwaway console cannot create. Set `UNIFI_LIVE_TOTP_USERNAME`, `UNIFI_LIVE_TOTP_PASSWORD` and `UNIFI_LIVE_TOTP_SECRET` to point it at such an account.
+
+The `Live` workflow runs the same suite weekly, before each release (which waits for it to pass), on demand (with an optional version), and on pull requests that change `tests/live/`. On CI the runner is itself a throwaway machine, so `UNIFI_LIVE_TARGET=host` installs straight onto it. That mode refuses to run unless `CI=true`. The workflow is not a required check, so a broken stack does not block pull requests.
 
 ## Reporting bugs
 

@@ -1,0 +1,15 @@
+[
+  {
+    "mac": "00:27:22:4c:00:01",
+    "model": "U7PRO",
+    "ip": "192.0.2.21",
+    "name": "Live AP",
+    "ssids": ["live-ssid"]
+  },
+  {
+    "mac": "00:27:22:4c:00:02",
+    "model": "USM8P",
+    "ip": "192.0.2.22",
+    "name": "Live Switch"
+  }
+]
