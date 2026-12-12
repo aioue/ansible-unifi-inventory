@@ -11,8 +11,8 @@ UNIFI_LIVE_TOTP_USERNAME, UNIFI_LIVE_TOTP_PASSWORD and UNIFI_LIVE_TOTP_SECRET
 name such an account on the console under test.
 
 The console rate-limits logins, so the suite logs in as few times as it can: one
-login here for the versions and a session token, then one inventory run per
-authentication method.
+login here for the versions, a session token and a session to create an API key
+with, then one inventory run per authentication method.
 """
 
 from __future__ import annotations
@@ -75,6 +75,8 @@ def _probe(settings: dict[str, str]) -> dict[str, str]:
         raise RuntimeError(f"the console refused the suite's login with {status}: {str(body)[:200]}")
     _status, sysinfo = console.call("GET", "/proxy/network/api/s/default/stat/sysinfo")
     return {
+        # The logged-in session, so a test that needs the console's own API does not log in again.
+        "console": console,
         "token": console.cookie("TOKEN"),
         # The console does not report its own version; stack.sh records the one it installed.
         "uos": settings.get("UNIFI_LIVE_UOS_INSTALLED", "unknown"),
