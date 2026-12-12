@@ -254,8 +254,9 @@ keyed_groups:
     prefix: ssid
     separator: ""
   # One group per uplink device, wired or wireless (uplink_office_ap). The plugin
-  # already builds switch_<name> and ap_<name>; this merges them.
-  - key: switch_name | default(ap_name) | default('') | lower | regex_replace('[^a-z0-9_]', '_')
+  # already builds switch_<name> and ap_<name>; this merges them. A client with
+  # no uplink name gives an empty list, which makes no group, also with strict: true.
+  - key: "[switch_name | default(ap_name) | default('')] | select | map('lower') | map('regex_replace', '[^a-z0-9_]', '_')"
     prefix: uplink
 """
 
@@ -1483,13 +1484,15 @@ class InventoryModule(BaseInventoryPlugin, Constructable, Cacheable):
             response = await self._read_with_retry(lambda: controller.request(controller.devices.api_request))
         except (TimeoutError, AiounifiException, json.JSONDecodeError) as error:
             self.display.warning(
-                f"Unable to fetch UniFi device names ({type(error).__name__}); switch_name and ap_name are not set"
+                f"Unable to fetch UniFi device names ({type(error).__name__}); switch_name and ap_name are not set. "
+                "Set resolve_uplink_names: false to skip this lookup"
             )
             return {}
         data = response.get("data") if isinstance(response, dict) else None
         if not isinstance(data, list):
             self.display.warning(
-                "Unable to fetch UniFi device names (invalid response); switch_name and ap_name are not set"
+                "Unable to fetch UniFi device names (invalid response); switch_name and ap_name are not set. "
+                "Set resolve_uplink_names: false to skip this lookup"
             )
             return {}
         return _uplink_names((record.get("mac"), record.get("name")) for record in data if isinstance(record, dict))

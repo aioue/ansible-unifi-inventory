@@ -602,7 +602,10 @@ def test_persistent_cache_reuses_then_refreshes(controller, inventory_cli, tmp_p
 
 # The README's keyed_groups example: one group per uplink device, wired or wireless.
 UPLINK_KEYED_GROUP = {
-    "key": "switch_name | default(ap_name) | default('') | lower | regex_replace('[^a-z0-9_]', '_')",
+    "key": (
+        "[switch_name | default(ap_name) | default('')] | select"
+        " | map('lower') | map('regex_replace', '[^a-z0-9_]', '_')"
+    ),
     "prefix": "uplink",
 }
 
@@ -611,9 +614,11 @@ def device_list_reads(controller):
     return sum(path.endswith("/stat/device") for _method, path, _cookie in controller.requests)
 
 
-def test_uplink_names_come_from_the_device_list_without_adding_devices(controller, inventory_cli):
+# strict: a client with no uplink name must make no uplink group and no error.
+@pytest.mark.parametrize("strict", [False, True])
+def test_uplink_names_come_from_the_device_list_without_adding_devices(controller, inventory_cli, strict):
     controller.uplinks = True
-    result, hosts = inventory_cli(keyed_groups=[UPLINK_KEYED_GROUP])
+    result, hosts = inventory_cli(keyed_groups=[UPLINK_KEYED_GROUP], strict=strict)
     assert result.returncode == 0, result.stderr
     # include_devices is false: the device list names uplinks but adds no hosts.
     assert set(hosts) == {"NAS__001122334455", "NAS__001122334466", "Phone"}
@@ -631,6 +636,7 @@ def test_uplink_names_come_from_the_device_list_without_adding_devices(controlle
     assert groups["ap_office_ap"]["hosts"] == ["Phone"]
     assert groups["uplink_core_switch"]["hosts"] == ["NAS__001122334455"]
     assert groups["uplink_office_ap"]["hosts"] == ["Phone"]
+    assert {name for name in groups if name.startswith("uplink")} == {"uplink_core_switch", "uplink_office_ap"}
     assert not any(name in groups for name in ("unifi_devices", "unifi_usw", "unifi_uap"))
 
 
@@ -660,5 +666,6 @@ def test_failed_device_list_leaves_uplink_names_unset(controller, inventory_cli)
     result, hosts = inventory_cli()
     assert result.returncode == 0, result.stderr
     assert "Unable to fetch UniFi device names" in result.stderr
+    assert "resolve_uplink_names: false" in result.stderr
     assert set(hosts) == {"NAS__001122334455", "NAS__001122334466", "Phone"}
     assert not any("switch_name" in host or "ap_name" in host for host in hosts.values())
