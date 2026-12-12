@@ -8,7 +8,7 @@ url: https://unifi.example.net
 # A local account avoids ui.com SSO dependencies; TOTP accounts also require
 # UNIFI_TOTP_SECRET (the Base32 authenticator setup seed).
 # UNIFI_TOKEN accepts an existing, expiring UniFi OS TOKEN session cookie.
-# Network API integration keys are unsupported.
+# UNIFI_API_KEY accepts a UniFi Network API key (use it alone, with no other credential).
 
 # Most single-controller setups use the default site.
 site: default
@@ -19,7 +19,8 @@ validate_certs: true
 # Adds access points, switches, and gateways when enabled.
 include_devices: false
 
-# Excludes stale/disconnected clients beyond this threshold (minutes).
+# Filters the currently connected clients by last-seen time (minutes). Offline
+# clients are never read, so raising this does not bring back disconnected ones.
 last_seen_minutes: 30
 
 # MAC-based hostnames stay stable when friendly device names change.
@@ -34,20 +35,17 @@ last_seen_minutes: 30
 # False excludes clients that only have last-known or reserved addresses.
 # allow_historical_addresses: false
 
-# Standard Ansible inventory caching reduces repeated controller logins.
+# Standard Ansible inventory caching reduces repeated controller logins. Put
+# cache_connection in a private directory: files get the default umask (often 0644).
 # cache: true
 # cache_plugin: ansible.builtin.jsonfile
 # cache_connection: .cache/unifi_inventory
 # cache_timeout: 30
 
-# Create groups from reported host variables (Constructable inventory).
+# Create groups from reported host variables (Constructable inventory). The plugin
+# already builds ssid_, network_, vlan_, switch_ and ap_ groups; do not repeat them.
+# A key must be a string or list of strings, so an integer such as vlan needs
+# "| string". Guarded for strict: true, a missing vlan then makes no group.
 # keyed_groups:
-#   - key: ssid
-#     prefix: ssid
-#     separator: "_"
-#   - key: vlan_name
-#     prefix: vlan
-#     separator: "_"
-#   - key: network
-#     prefix: network
-#     separator: "_"
+#   - key: "[vlan | default('') | string] | select"
+#     prefix: vlan_id

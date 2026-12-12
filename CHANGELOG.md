@@ -1,5 +1,24 @@
 # Changelog
 
+## Unreleased
+
+**Inventory:**
+
+- Name a client from its DHCP hostname when its UniFi name is blank. A name of only spaces was taken as a name and then discarded, so the host fell back to the manufacturer and MAC even when a `hostname`, `display_name`, `alias` or `friendly_name` was present. The first of those that is a non-blank string is now used.
+- Report a controller that answers 404 Not Found with a clear message. For example, `url` on an HTTPS port that is not the UniFi OS console ended with "UniFi API request failed (EndpointNotFound)". The error now reads "UniFi controller answered 404 Not Found: check that url points at the UniFi OS console (normally https://<host> on port 443), not another service or port".
+- Make `UNIFI_VALIDATE_CERTS` win over its alias `UNIFI_VERIFY_SSL` when both are set. Ansible gives the last-listed variable precedence and the alias was listed last.
+
+**Documentation:**
+
+- Explain that `last_seen_minutes` filters only the clients the controller lists as currently connected, so raising it does not bring back clients that have disconnected.
+- Correct how hosts are named: the UniFi name, then the DHCP hostname, then `display_name`, `alias` and `friendly_name`, and only then the manufacturer and the last three MAC bytes (not four). `unifi_name` holds whichever name was used.
+- State that only names already in the inventory when the UniFi source is parsed are checked for collisions, so list the UniFi source after static sources.
+- Show `key: vlan | string` for a `keyed_groups` entry on `vlan`, which is an integer, and drop the `ssid` keyed group from the examples because it repeats the plugin's `ssid_` groups and fails under `strict: true` for wired clients.
+- Say that `api_timeout` applies to each request attempt and that transient failures are retried up to three attempts, so an unreachable controller with the default takes a little over 90 seconds.
+- Add Troubleshooting entries for the 403 login rejection, the login rate limit and the 404 message.
+- Note that the cache file is written with the cache plugin's default permissions, so `cache_connection` belongs in a private directory, and that a cached result is served without contacting the controller until `cache_timeout` expires.
+- Correct the example inventory file, which said API keys were unsupported.
+
 ## 1.5.1 (2026-12-12)
 
 **Inventory:**

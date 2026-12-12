@@ -362,6 +362,19 @@ def test_collapsed_group_names_warn_once(plugin):
     assert "ssid_home_wifi" in plugin.display.warning.call_args.args[0]
 
 
+def test_endpoint_not_found_names_the_url_and_does_not_echo_the_error(plugin):
+    from aiounifi.errors import EndpointNotFound
+
+    plugin.api_key = ""
+    plugin.token = ""
+    message = str(plugin._controller_error(EndpointNotFound("Call https://secret-host:8443/ received 404 Not Found")))
+    assert message == (
+        "UniFi controller answered 404 Not Found: check that url points at the UniFi OS console "
+        "(normally https://<host> on port 443), not another service or port"
+    )
+    assert "secret-host" not in message
+
+
 def test_controller_errors_do_not_echo_response_bodies(plugin):
     from aiounifi.errors import NoPermission, ResponseError
 
