@@ -71,6 +71,10 @@ def controller(tmp_path):
         seen=[],
         runner=None,
         site=None,
+        # Adds a switch to the device list, a wireless client on the AP, and an
+        # unmatched sw_mac, for switch_name and ap_name.
+        uplinks=False,
+        device_status=200,
     )
 
     async def handle(request):
@@ -143,12 +147,42 @@ def controller(tmp_path):
                 clients[1].pop("mac")
             if state.response_mode == "duplicate_mac":
                 clients[1]["mac"] = clients[0]["mac"]
+            if state.uplinks:
+                clients[1]["sw_mac"] = "00:11:22:33:44:aa"
+                clients.append(
+                    {
+                        "mac": "00:11:22:33:44:bb",
+                        "name": "Phone",
+                        "ip": "192.0.2.13",
+                        "last_seen": int(time.time()),
+                        "is_wired": False,
+                        "essid": "Home",
+                        # Upper case: the lookup must not depend on the controller's MAC case.
+                        "ap_mac": "00:11:22:33:44:77".upper(),
+                    }
+                )
             return web.json_response({"meta": {"rc": "ok"}, "data": clients})
         if request.path.endswith("/stat/device"):
+            if state.device_status != 200:
+                return web.json_response({}, status=state.device_status)
+            switch = [
+                {
+                    "_id": "test-sw",
+                    "mac": "00:11:22:33:44:88",
+                    "name": "Core Switch",
+                    "ip": "192.0.2.14",
+                    "type": "usw",
+                    "model": "USM8P",
+                    "version": "1.0",
+                    "state": 1,
+                    "uplink": {},
+                }
+            ]
             return web.json_response(
                 {
                     "meta": {"rc": "ok"},
-                    "data": [
+                    "data": (switch if state.uplinks else [])
+                    + [
                         {
                             "_id": "test-ap",
                             "mac": "00:11:22:33:44:77",
@@ -564,3 +598,74 @@ def test_persistent_cache_reuses_then_refreshes(controller, inventory_cli, tmp_p
     assert result.returncode == 0, result.stderr
     assert set(renamed) == {"00-11-22-33-44-55", "00-11-22-33-44-66"}
     assert len(controller.requests) > request_count
+
+
+# The README's keyed_groups example: one group per uplink device, wired or wireless.
+UPLINK_KEYED_GROUP = {
+    "key": (
+        "[switch_name | default(ap_name) | default('')] | select"
+        " | map('lower') | map('regex_replace', '[^a-z0-9_]', '_')"
+    ),
+    "prefix": "uplink",
+}
+
+
+def device_list_reads(controller):
+    return sum(path.endswith("/stat/device") for _method, path, _cookie in controller.requests)
+
+
+# strict: a client with no uplink name must make no uplink group and no error.
+@pytest.mark.parametrize("strict", [False, True])
+def test_uplink_names_come_from_the_device_list_without_adding_devices(controller, inventory_cli, strict):
+    controller.uplinks = True
+    result, hosts = inventory_cli(keyed_groups=[UPLINK_KEYED_GROUP], strict=strict)
+    assert result.returncode == 0, result.stderr
+    # include_devices is false: the device list names uplinks but adds no hosts.
+    assert set(hosts) == {"NAS__001122334455", "NAS__001122334466", "Phone"}
+    assert device_list_reads(controller) == 1
+    assert hosts["NAS__001122334455"]["switch_name"] == "Core Switch"
+    assert hosts["Phone"]["ap_name"] == "Office AP"
+    assert hosts["Phone"]["ap_mac"] == "00:11:22:33:44:77".upper()
+    # An sw_mac that is not in the device list leaves the name unset.
+    assert hosts["NAS__001122334466"]["sw_mac"] == "00:11:22:33:44:aa"
+    assert "switch_name" not in hosts["NAS__001122334466"]
+    assert "ap_name" not in hosts["NAS__001122334455"]
+    assert "switch_name" not in hosts["Phone"]
+    groups = json.loads(result.document)
+    assert groups["switch_core_switch"]["hosts"] == ["NAS__001122334455"]
+    assert groups["ap_office_ap"]["hosts"] == ["Phone"]
+    assert groups["uplink_core_switch"]["hosts"] == ["NAS__001122334455"]
+    assert groups["uplink_office_ap"]["hosts"] == ["Phone"]
+    assert {name for name in groups if name.startswith("uplink")} == {"uplink_core_switch", "uplink_office_ap"}
+    assert not any(name in groups for name in ("unifi_devices", "unifi_usw", "unifi_uap"))
+
+
+def test_uplink_names_reuse_the_device_fetch(controller, inventory_cli):
+    controller.uplinks = True
+    result, hosts = inventory_cli(include_devices=True)
+    assert result.returncode == 0, result.stderr
+    assert device_list_reads(controller) == 1
+    assert hosts["NAS__001122334455"]["switch_name"] == "Core Switch"
+    assert hosts["Phone"]["ap_name"] == "Office AP"
+    assert {"Core_Switch", "Office_AP", "Gateway"} <= set(hosts)
+
+
+def test_resolve_uplink_names_false_skips_the_device_list(controller, inventory_cli):
+    controller.uplinks = True
+    result, hosts = inventory_cli(resolve_uplink_names=False)
+    assert result.returncode == 0, result.stderr
+    assert device_list_reads(controller) == 0
+    assert not any("switch_name" in host or "ap_name" in host for host in hosts.values())
+    groups = json.loads(result.document)
+    assert not any(name.startswith(("switch_", "ap_")) for name in groups)
+
+
+def test_failed_device_list_leaves_uplink_names_unset(controller, inventory_cli):
+    controller.uplinks = True
+    controller.device_status = 500
+    result, hosts = inventory_cli()
+    assert result.returncode == 0, result.stderr
+    assert "Unable to fetch UniFi device names" in result.stderr
+    assert "resolve_uplink_names: false" in result.stderr
+    assert set(hosts) == {"NAS__001122334455", "NAS__001122334466", "Phone"}
+    assert not any("switch_name" in host or "ap_name" in host for host in hosts.values())

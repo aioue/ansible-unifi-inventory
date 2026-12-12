@@ -236,6 +236,7 @@ def test_real_config_parse_cache_hit_refresh_and_secret_exclusion(plugin, cached
         {"allow_historical_addresses": False},
         {"strict_records": False},
         {"validate_certs": False},
+        {"resolve_uplink_names": False},
     ],
 )
 def test_cache_invalidates_when_effective_configuration_changes(plugin, cached_source, change):
