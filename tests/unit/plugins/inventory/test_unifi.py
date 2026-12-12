@@ -341,6 +341,39 @@ def test_resolve_client_hostname(
     assert unifi_name == expected_unifi_name
 
 
+@pytest.mark.parametrize(
+    ("client_attrs", "expected_hostname", "expected_unifi_name"),
+    [
+        # A blank name must not hide the DHCP hostname behind it.
+        ({"name": "   ", "hostname": "tank.local", "oui": "Apple Inc"}, "tank.local", "tank.local"),
+        ({"name": "", "hostname": "\t", "display_name": "Den TV"}, "Den_TV", "Den TV"),
+        ({"name": None, "hostname": None, "alias": " ", "friendly_name": "Fridge"}, "Fridge", "Fridge"),
+        ({"name": 5, "hostname": "box"}, "box", "box"),
+        ({"name": "Real", "hostname": "dhcp"}, "Real", "Real"),
+        ({"name": "  ", "hostname": " ", "oui": "Apple Inc"}, "Apple_Inc_ddeeff", None),
+    ],
+)
+def test_resolve_client_hostname_skips_blank_names(
+    client_attrs: dict, expected_hostname: str, expected_unifi_name: str | None
+) -> None:
+    plugin = InventoryModule()
+
+    hostname, unifi_name = plugin._resolve_client_hostname("aa:bb:cc:dd:ee:ff", SimpleNamespace(**client_attrs), "name")
+
+    assert hostname == expected_hostname
+    assert unifi_name == expected_unifi_name
+
+
+def test_resolve_device_hostname_skips_blank_name() -> None:
+    plugin = InventoryModule()
+    device = SimpleNamespace(name="   ", model="USW24")
+
+    hostname, unifi_name = plugin._resolve_device_hostname("aa:bb:cc:dd:ee:ff", device, "name")
+
+    assert hostname == "USW24_ddeeff"
+    assert unifi_name is None
+
+
 def test_build_client_host_includes_extended_client_fields() -> None:
     plugin = InventoryModule()
     client = SimpleNamespace(

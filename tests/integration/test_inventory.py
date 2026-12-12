@@ -59,6 +59,8 @@ def controller(tmp_path):
         requests=[],
         logins=0,
         status=200,
+        # Status of GET /, which UniFi OS detection reads before any login.
+        root_status=200,
         login_status=None,
         transient_reads=0,
         malformed=False,
@@ -94,6 +96,8 @@ def controller(tmp_path):
         if state.api_key is not None and request.headers.get("X-API-KEY") != state.api_key:
             return web.json_response({}, status=401)
         if request.path == "/":
+            if state.root_status != 200:
+                return web.Response(text="not found", status=state.root_status)
             return web.Response(text="UniFi OS")
         if request.path == "/api/auth/login":
             state.logins += 1
@@ -646,6 +650,53 @@ def test_missing_mac_obeys_record_policy(controller, inventory_cli):
     assert "skipping" in result.stderr
 
 
+UPLINK_KEY = (
+    "[switch_name | default(ap_name) | default('')] | select | map('lower') | map('regex_replace', '[^a-z0-9_]', '_')"
+)
+
+
+def test_vlan_keyed_group_needs_a_string_key(controller, inventory_cli):
+    # vlan is an integer, which ansible-core refuses as a group key.
+    result, _hosts = inventory_cli(keyed_groups=[{"key": "vlan", "prefix": "vlan_id"}])
+    assert result.returncode != 0
+    result, _hosts = inventory_cli(keyed_groups=[{"key": "vlan | string", "prefix": "vlan_id"}])
+    assert result.returncode == 0, result.stderr
+    assert len(json.loads(result.document)["vlan_id_10"]["hosts"]) == 2
+
+
+def test_documented_keyed_groups_are_strict_safe(controller, inventory_cli):
+    # The phone has no vlan, and wired clients have no ap_name.
+    controller.uplinks = True
+    result, _hosts = inventory_cli(strict=True, keyed_groups=[{"key": "vlan | string", "prefix": "vlan_id"}])
+    assert result.returncode != 0
+    result, hosts = inventory_cli(
+        strict=True,
+        keyed_groups=[
+            {"key": "[vlan | default('') | string] | select", "prefix": "vlan_id"},
+            {"key": UPLINK_KEY, "prefix": "uplink"},
+        ],
+    )
+    assert result.returncode == 0, result.stderr
+    groups = json.loads(result.document)
+    assert len(groups["vlan_id_10"]["hosts"]) == 2
+    assert groups["uplink_office_ap"]["hosts"] == ["Phone"]
+
+
+def test_validate_certs_env_canonical_name_wins_over_alias(controller, inventory_cli):
+    # The fixture certificate is self-signed, so a run that validates must fail.
+    both = {"UNIFI_VALIDATE_CERTS": "false", "UNIFI_VERIFY_SSL": "true"}
+    result, hosts = inventory_cli(environment=both, validate_certs=None)
+    assert result.returncode == 0, result.stderr
+    assert len(hosts) == 2
+    both = {"UNIFI_VALIDATE_CERTS": "true", "UNIFI_VERIFY_SSL": "false"}
+    result, _hosts = inventory_cli(environment=both, validate_certs=None)
+    assert result.returncode != 0
+    assert "certificate not trusted" in result.stderr
+    # The alias still works alone.
+    result, hosts = inventory_cli(environment={"UNIFI_VERIFY_SSL": "false"}, validate_certs=None)
+    assert result.returncode == 0, result.stderr
+
+
 def test_invalid_session_and_tls_validation(controller, inventory_cli):
     result, _hosts = inventory_cli(token="invalid-session")
     assert result.returncode != 0
@@ -654,6 +705,32 @@ def test_invalid_session_and_tls_validation(controller, inventory_cli):
     assert result.returncode != 0
     assert "TLS connection to the UniFi controller failed: certificate not trusted" in result.stderr
     assert controller.logins == 0
+
+
+@pytest.mark.parametrize("credentials", ["password", "token", "api_key"])
+def test_https_port_answering_404_names_the_url(controller, inventory_cli, credentials):
+    # A port that serves HTTPS but not UniFi OS answers 404 to the detection request.
+    controller.root_status = 404
+    controller.api_key = API_KEY if credentials == "api_key" else None
+    options = {
+        "password": {},
+        "token": dict(token=controller.token, username=None, password=None),
+        "api_key": dict(api_key=API_KEY, username=None, password=None),
+    }[credentials]
+    result, _hosts = inventory_cli(**options)
+    assert result.returncode != 0
+    assert "UniFi controller answered 404 Not Found: check that url points at the UniFi OS console" in result.stderr
+    assert "EndpointNotFound" not in result.stderr
+    assert "requires a UniFi OS controller" not in result.stderr
+    assert controller.logins == 0
+
+
+def test_non_200_detection_without_404_still_says_not_unifi_os(controller, inventory_cli):
+    # Without a login, detection finishing with no 404 reaches the UniFi OS check.
+    controller.root_status = 204
+    result, _hosts = inventory_cli(token=controller.token, username=None, password=None)
+    assert result.returncode != 0
+    assert "This plugin requires a UniFi OS controller" in result.stderr
 
 
 def test_unreachable_controller_is_reported_as_a_connection_failure(inventory_cli):

@@ -91,10 +91,14 @@ DOCUMENTATION = r"""
             aliases:
                 - verify_ssl
             env:
-                - name: UNIFI_VALIDATE_CERTS
                 - name: UNIFI_VERIFY_SSL
+                - name: UNIFI_VALIDATE_CERTS
         api_timeout:
-            description: Timeout in seconds for UniFi API HTTP requests.
+            description:
+                - Timeout in seconds for each UniFi API HTTP request attempt.
+                - A read that fails for a transient reason (timeout, dropped connection, 502, 503) is retried up to 3 attempts in all,
+                  waiting 1 second and then 2 seconds between them. With the default of 30, an unreachable controller therefore
+                  takes a little over 90 seconds to fail (3 x 30 plus 3 of back-off).
             type: int
             default: 30
             version_added: 1.2.0
@@ -154,6 +158,8 @@ DOCUMENTATION = r"""
         last_seen_minutes:
             description:
                 - Only include clients seen within this many minutes.
+                - The plugin reads only the clients the controller lists as currently connected (C(/stat/sta)), so this filters
+                  those by last-seen time. It never adds offline clients; raising it does not bring back clients that have disconnected.
                 - Must be greater than zero. Zero is not "no limit"; a zero threshold would keep only a client seen in this exact second.
             type: int
             default: 30
@@ -163,9 +169,12 @@ DOCUMENTATION = r"""
             description:
                 - How to derive the inventory hostname for clients and devices.
                 - V(mac) uses the MAC address with colons replaced by hyphens (e.g. aa-bb-cc-dd-ee-ff).
-                - V(name) uses the UniFi friendly name with sanitization; the original name is stored in C(unifi_name).
-                - A friendly name that sanitizes to an empty hostname falls back to the hyphenated MAC address.
-                - A missing name uses the manufacturer and MAC suffix when the controller sent an OUI, and otherwise the MAC address.
+                - V(name) uses the first of the UniFi name, the DHCP hostname, C(display_name), C(alias) and C(friendly_name) that is a
+                  non-blank string, with sanitization. That original, unsanitized name is stored in C(unifi_name).
+                - A name that sanitizes to an empty hostname falls back to the hyphenated MAC address.
+                - When none of those is a non-blank string, a client uses the manufacturer (OUI) and the last three bytes of the MAC
+                  address when the controller sent an OUI, and otherwise the MAC address. C(unifi_name) is then not set.
+                - A device uses its UniFi name, and otherwise its model and the last three bytes of its MAC address.
             type: str
             default: name
             choices: [mac, name]
@@ -248,11 +257,13 @@ validate_certs: true
 
 # Optional: use MAC-based hostnames for stability when device names change
 # hostname: mac
-# Group wireless clients from the source above by SSID.
+
+# The plugin already builds ssid_<name>, network_<name>, vlan_<id>, switch_<name> and
+# ap_<name> groups, so keyed_groups is only for what it does not. A key must be a string
+# or a list of strings: vlan is an integer, so a key on it needs "| string", for example
+# "[vlan | default('') | string] | select" (a missing vlan gives an empty list, which
+# makes no group, also with strict: true).
 keyed_groups:
-  - key: ssid
-    prefix: ssid
-    separator: ""
   # One group per uplink device, wired or wireless (uplink_office_ap). The plugin
   # already builds switch_<name> and ap_<name>; this merges them. A client with
   # no uplink name gives an empty list, which makes no group, also with strict: true.
@@ -294,6 +305,7 @@ try:
     from aiounifi.errors import (
         AiounifiException,
         BadGateway,
+        EndpointNotFound,
         Forbidden,
         LoginRequired,
         NoPermission,
@@ -894,15 +906,19 @@ class InventoryModule(BaseInventoryPlugin, Constructable, Cacheable):
 
     def _resolve_client_hostname(self, mac: str, client: Any, mode: str) -> Tuple[str, str | None]:
         """Return inventory hostname and optional original UniFi name."""
-        friendly = (
-            getattr(client, "name", None)
-            or getattr(client, "hostname", None)
-            or getattr(client, "display_name", None)
-            or getattr(client, "alias", None)
-            or getattr(client, "friendly_name", None)
+        # A blank name ("   ") is truthy, so an `or` chain would stop on it and discard the
+        # DHCP hostname behind it. Take the first name that is a non-blank string.
+        friendly = next(
+            (
+                value
+                for value in (
+                    getattr(client, attribute, None)
+                    for attribute in ("name", "hostname", "display_name", "alias", "friendly_name")
+                )
+                if isinstance(value, str) and value.strip()
+            ),
+            None,
         )
-        if not isinstance(friendly, str) or not friendly.strip():
-            friendly = None
 
         if mode == "mac":
             return mac_to_hostname(mac), friendly
@@ -1556,6 +1572,13 @@ class InventoryModule(BaseInventoryPlugin, Constructable, Cacheable):
         # controller drops mid-read is not a url or port problem, so it falls through.
         if _in_chain(error, (aiohttp.ClientConnectorError,)):
             return AnsibleError("Cannot connect to the UniFi controller; check url, port and network reachability")
+        if isinstance(error, EndpointNotFound):
+            # Raised for a 404 from UniFi OS detection (a GET of the base URL), login, or a read.
+            # An HTTPS port that answers 404 is another service, not the UniFi OS console.
+            return AnsibleError(
+                "UniFi controller answered 404 Not Found: check that url points at the UniFi OS console "
+                "(normally https://<host> on port 443), not another service or port"
+            )
         if isinstance(error, AiounifiException):
             message = _login_rate_limit_message(error)
             if message is None and re.search(r"\breceived 429\b", str(error)):
