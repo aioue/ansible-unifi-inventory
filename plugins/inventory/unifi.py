@@ -676,9 +676,8 @@ class InventoryModule(BaseInventoryPlugin, Constructable, Cacheable):
 
     NAME = "aioue.network.unifi"
 
-    # Set by parse(). Class defaults keep an instance built without parse() well formed.
+    # Set by parse(); the default keeps an instance built without parse() well formed.
     api_key = ""
-    token = ""
 
     def verify_file(self, path):
         """Verify that the inventory file is valid for this plugin."""
@@ -713,12 +712,12 @@ class InventoryModule(BaseInventoryPlugin, Constructable, Cacheable):
         self.url = self._template_option("url")
         self._reject_api_key_with_other_credentials()
         self.api_key = self._template_option("api_key") or ""
-        self.token = "" if self.api_key else self._template_option("token") or ""
-        # Unused password/vault lookups must not break API-key or session-token authentication.
-        unused = self.api_key or self.token
-        self.username = "" if unused else self._template_option("username") or ""
-        self.password = "" if unused else self._template_option("password") or ""
-        self.totp_secret = "" if unused else self._template_option("totp_secret") or ""
+        # With api_key set, the check above guarantees the other credentials are empty.
+        self.token = self._template_option("token") or ""
+        # Unused password/vault lookups must not break session-token authentication.
+        self.username = "" if self.token else self._template_option("username") or ""
+        self.password = "" if self.token else self._template_option("password") or ""
+        self.totp_secret = "" if self.token else self._template_option("totp_secret") or ""
 
         if not self.url:
             raise AnsibleError("UniFi controller URL is required")
@@ -1446,6 +1445,11 @@ class InventoryModule(BaseInventoryPlugin, Constructable, Cacheable):
                 message = "Authentication failed: check username, password, and totp_secret"
             return AnsibleError(message)
         if isinstance(error, (Forbidden, NoPermission)):
+            if self.api_key:
+                return AnsibleError(
+                    "UniFi API key is not authorized to read this site's inventory (403 Forbidden): "
+                    "check site and the permissions of the account that created the key"
+                )
             return AnsibleError("UniFi account is not authorized to read this site's inventory")
         if isinstance(error, TwoFaTokenRequired) or (
             isinstance(error, RequestError) and "no totp_secret configured" in str(error)
@@ -1499,8 +1503,7 @@ class InventoryModule(BaseInventoryPlugin, Constructable, Cacheable):
         timeout = aiohttp.ClientTimeout(total=self.get_option("api_timeout"))
         connector = aiohttp.TCPConnector(ssl=aiohttp_connector_ssl(validate_certs))
         # Controllers commonly use IP origins; aiohttp otherwise rejects their login cookies.
-        # The key is a session header, not a cookie. The session refuses redirects and
-        # every request goes to the one validated origin, so the key is sent nowhere else.
+        # The key is a session header, not a cookie.
         headers = {"X-API-KEY": self.api_key} if self.api_key else None
         session = OriginLockedClientSession(
             connector=connector, timeout=timeout, cookie_jar=aiohttp.CookieJar(unsafe=True), headers=headers
@@ -1522,14 +1525,11 @@ class InventoryModule(BaseInventoryPlugin, Constructable, Cacheable):
                 totp_secret=self.totp_secret or None,
             )
             controller = Controller(config)
-            if self.api_key:
-                # No login: the session header authenticates every request, including
-                # this one. A 401 here means the key was rejected.
+            if self.api_key or self.token:
+                # No login. Detection selects /proxy/network and clears cookies, so set TOKEN afterwards.
                 await self._read_with_retry(controller.connectivity.check_unifi_os)
-            elif self.token:
-                # Detection selects /proxy/network and clears cookies, so set TOKEN afterwards.
-                await self._read_with_retry(controller.connectivity.check_unifi_os)
-                session.cookie_jar.update_cookies({"TOKEN": self.token}, URL(self.url))
+                if self.token:
+                    session.cookie_jar.update_cookies({"TOKEN": self.token}, URL(self.url))
             else:
                 # Repeating login can lock out the account; retries are restricted to reads.
                 try:

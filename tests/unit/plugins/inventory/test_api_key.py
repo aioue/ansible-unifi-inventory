@@ -206,6 +206,13 @@ def key_plugin(**changes):
     return plugin
 
 
+def session_for_fetch(mock_session_cls):
+    session = MagicMock()
+    session.close = AsyncMock()
+    mock_session_cls.return_value = session
+    return session
+
+
 @patch(f"{MODULE}.HAS_AIOUNIFI", True)
 @patch(f"{MODULE}.Controller")
 @patch(f"{MODULE}.OriginLockedClientSession")
@@ -213,9 +220,7 @@ def test_fetch_sends_the_key_as_a_session_header_and_never_logs_in(mock_session_
     plugin = key_plugin()
     controller = controller_for_fetch(mock_controller_cls, can_retry_login=True)
     plugin._fetch_handler_records = AsyncMock()
-    session = MagicMock()
-    session.close = AsyncMock()
-    mock_session_cls.return_value = session
+    session = session_for_fetch(mock_session_cls)
 
     plugin._run_async(plugin._fetch_from_controller())
 
@@ -235,16 +240,14 @@ def test_fetch_without_a_key_sets_no_header(mock_session_cls, mock_controller_cl
     plugin = key_plugin(api_key="", token="session")
     controller_for_fetch(mock_controller_cls)
     plugin._fetch_handler_records = AsyncMock()
-    session = MagicMock()
-    session.close = AsyncMock()
-    mock_session_cls.return_value = session
+    session_for_fetch(mock_session_cls)
 
     plugin._run_async(plugin._fetch_from_controller())
 
     assert mock_session_cls.call_args.kwargs["headers"] is None
 
 
-def test_origin_locked_session_carries_the_key_and_still_refuses_redirects():
+def test_origin_locked_session_accepts_the_key_header():
     async def scenario():
         async with OriginLockedClientSession(headers={"X-API-KEY": KEY}) as session:
             assert session.headers["X-API-KEY"] == KEY
@@ -274,9 +277,7 @@ FAILURES = [
 def test_no_failure_with_a_key_carries_the_key_text(mock_session_cls, mock_controller_cls, _sleep, failure, stage):
     plugin = key_plugin()
     controller = controller_for_fetch(mock_controller_cls)
-    session = MagicMock()
-    session.close = AsyncMock()
-    mock_session_cls.return_value = session
+    session_for_fetch(mock_session_cls)
     if stage == "check_unifi_os":
         controller.connectivity.check_unifi_os = AsyncMock(side_effect=failure)
     else:
@@ -295,7 +296,7 @@ def test_no_failure_with_a_key_carries_the_key_text(mock_session_cls, mock_contr
         assert "not a unifi.ui.com key or a TOKEN cookie" in str(error)
         assert "Authentication failed" not in str(error)
     if isinstance(failure, (Forbidden, NoPermission)):
-        assert "not authorized to read" in str(error)
+        assert "UniFi API key is not authorized to read this site's inventory (403 Forbidden)" in str(error)
     controller.login.assert_not_awaited()
 
 
@@ -306,9 +307,7 @@ def test_unauthorized_key_is_not_retried(mock_session_cls, mock_controller_cls):
     plugin = key_plugin()
     controller = controller_for_fetch(mock_controller_cls)
     controller.connectivity.check_unifi_os = AsyncMock(side_effect=LoginRequired("401"))
-    session = MagicMock()
-    session.close = AsyncMock()
-    mock_session_cls.return_value = session
+    session = session_for_fetch(mock_session_cls)
 
     with pytest.raises(AnsibleError, match="rejected the API key"):
         plugin._run_async(plugin._fetch_from_controller())

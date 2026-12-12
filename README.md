@@ -192,6 +192,7 @@ Use separate inventory sources for different controllers or sites. Ensure connec
 
 - Authentication failures: check the account, permissions, credential mode, and TOTP seed. Inventory caching reduces repeated password logins and controller rate limits.
 - "UniFi rejected the API key (401 Unauthorized)": the key is wrong, expired or revoked, or it is not a Network API key from this console.
+- "UniFi API key is not authorized to read this site's inventory (403 Forbidden)": `site` is wrong, or the account that created the key cannot read that site.
 - "api_key cannot be combined with ...": remove the other credentials, including `UNIFI_USERNAME`, `UNIFI_PASSWORD`, `UNIFI_TOKEN` and `UNIFI_TOTP_SECRET` in the environment.
 - Certificate failures: trust the controller CA and use a URL matching its certificate. The error reads "TLS connection to the UniFi controller failed: certificate not trusted".
 - "TLS connection to the UniFi controller failed during the handshake": the port does not serve HTTPS, for example an `https://` URL on a plain-HTTP port. Check `url`; `validate_certs: false` does not help here.

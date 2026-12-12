@@ -121,6 +121,7 @@ Match the error text, then fix the cause, not the symptom. Older releases word s
 | `Authentication required: provide api_key, token or username+password` | The environment variables are not exported to this process, or a vault lookup returned an empty value |
 | `api_key cannot be combined with ...` | A credential other than the key is set. The message names the options; environment variables count, so look for a stray `UNIFI_USERNAME`, `UNIFI_PASSWORD`, `UNIFI_TOKEN` or `UNIFI_TOTP_SECRET` |
 | `UniFi rejected the API key (401 Unauthorized) ...` | The key is wrong, expired or revoked, or it is a unifi.ui.com key or a `TOKEN` cookie. Make a new Network API key on this console |
+| `UniFi API key is not authorized to read this site's inventory (403 Forbidden) ...` | `site` is wrong, or the account that created the key cannot read that site |
 | `url must be an HTTPS controller origin ...` | Use `https://host[:port]` with no path, no trailing `/network`, no `http://` and no credentials |
 | `site must contain only letters ...` | `site` is the short site ID (e.g. `default`), not the display name |
 | `UniFi rejected the login (403 Forbidden) ...` | Wrong username or password, account locked out, or not allowed to sign in. Check which credential source won (see Rules) |
