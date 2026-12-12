@@ -201,6 +201,15 @@ def test_wrong_api_key_is_reported_as_rejected(live, inventory, api_key):
     assert api_key not in result.stdout + result.stderr
 
 
+def test_wrong_site_is_reported_as_a_missing_site(live, inventory, api_key):
+    result, _groups, _hostvars = inventory(api_key=api_key, site="nosuchsite")
+    assert result.returncode != 0
+    assert "UniFi site 'nosuchsite' was not found" in result.stderr, result.stderr
+    assert "Sites this credential can read: " in result.stderr
+    assert "rejected the API key" not in result.stderr
+    assert api_key not in result.stdout + result.stderr
+
+
 # Last, because a refused login counts against the console's login rate limit.
 def test_wrong_password_is_reported_as_a_rejected_login(live, inventory):
     result, _groups, _hostvars = inventory(
