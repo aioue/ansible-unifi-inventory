@@ -48,11 +48,22 @@ Inventory files named `*.unifi.yml` or `*.unifi.yaml` are recognised automatical
 
 ## Authentication and TLS
 
-Password login is the unattended authentication option, with TOTP when required. `token` / `UNIFI_TOKEN` also accepts an existing UniFi OS `TOKEN` session cookie and takes precedence over password credentials. Session cookies expire; this mode skips login and cannot renew the session. Keep them secret.
+There are three ways to authenticate. All three read the same classic Network endpoints, so they give the same hosts, groups and host variables (see [Groups and host variables](#groups-and-host-variables)); only the credential differs.
 
-Network API keys created under Integrations are a separate credential type and are unsupported by this plugin. Do not pass them as `token`.
+- **API key** (`api_key` / `UNIFI_API_KEY`): a UniFi Network API key, sent as the `X-API-KEY` header on every request. There is no login, session cookie or 2FA, so no login rate limit applies, and the key can be revoked in the console. Use this for unattended runs.
+- **Password** (`username` and `password`, or `UNIFI_USERNAME` and `UNIFI_PASSWORD`): a local account with access to the Network application, with `totp_secret` / `UNIFI_TOTP_SECRET` (the Base32 shared secret from authenticator setup) when the account requires TOTP.
+- **Session cookie** (`token` / `UNIFI_TOKEN`): an existing UniFi OS `TOKEN` cookie. It takes precedence over password credentials. Session cookies expire; this mode skips login and cannot renew the session. Keep them secret.
 
-Use a local account with access to the Network application. Password authentication accepts `username` and `password`, or `UNIFI_USERNAME` and `UNIFI_PASSWORD`. For accounts requiring TOTP, set `totp_secret` / `UNIFI_TOTP_SECRET` to the Base32 shared secret from authenticator setup.
+`api_key` cannot be combined with `token`, `username`, `password` or `totp_secret`: the plugin stops with an error that names the options in conflict, never their values. Environment variables count, so a `UNIFI_USERNAME` left over from another setup is a conflict.
+
+The API key must be a UniFi Network API key made on the console that `url` points at. It is not a unifi.ui.com cloud (Site Manager) key, and it is not the `TOKEN` cookie; do not pass a key as `token`. Tested on a UCG Max with UniFi Network 11.1.61. Not tested: older Network versions, keys limited to read-only access, and unifi.ui.com cloud keys (not expected to work).
+
+Create a key in the console under Settings → Control Plane → Integrations → Create New API Key, and copy it when it is shown. The web UI does this through the console's own API, which you can also call with a logged-in session: `POST /proxy/users/api/v2/user/<user id>/keys` with `{"name": "ansible", "expired_at": <epoch seconds>}`. The answer holds the key as `full_api_key`. `DELETE /proxy/users/api/v2/keys/<id>` removes it.
+
+```bash
+export UNIFI_API_KEY=...   # no username, password, token or totp_secret anywhere
+ansible-inventory -i prod.unifi.yml --graph
+```
 
 Connection credentials support Jinja2 lookups, including encrypted files:
 
@@ -72,6 +83,7 @@ Inventory YAML values take precedence over environment values. Keep credentials 
 | YAML option | Environment | Default / purpose |
 |-------------|-------------|-------------------|
 | `url` | `UNIFI_URL` | Required controller base URL |
+| `api_key` | `UNIFI_API_KEY` | UniFi Network API key; cannot be combined with the credentials below |
 | `username` | `UNIFI_USERNAME` | Password login account |
 | `password` | `UNIFI_PASSWORD` | Password login secret |
 | `totp_secret` | `UNIFI_TOTP_SECRET` | Optional TOTP seed |
@@ -179,6 +191,8 @@ Use separate inventory sources for different controllers or sites. Ensure connec
 ## Troubleshooting
 
 - Authentication failures: check the account, permissions, credential mode, and TOTP seed. Inventory caching reduces repeated password logins and controller rate limits.
+- "UniFi rejected the API key (401 Unauthorized)": the key is wrong, expired or revoked, or it is not a Network API key from this console.
+- "api_key cannot be combined with ...": remove the other credentials, including `UNIFI_USERNAME`, `UNIFI_PASSWORD`, `UNIFI_TOKEN` and `UNIFI_TOTP_SECRET` in the environment.
 - Certificate failures: trust the controller CA and use a URL matching its certificate. The error reads "TLS connection to the UniFi controller failed: certificate not trusted".
 - "TLS connection to the UniFi controller failed during the handshake": the port does not serve HTTPS, for example an `https://` URL on a plain-HTTP port. Check `url`; `validate_certs: false` does not help here.
 - Empty inventory: check `site`, `last_seen_minutes`, exclusion switches, and filters. Devices require `include_devices: true`.

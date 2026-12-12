@@ -1,6 +1,6 @@
 ---
 name: ansible-unifi-inventory
-description: Configure, run and debug the aioue.network.unifi Ansible dynamic inventory plugin, which turns clients and devices on a UniFi (Ubiquiti UDM, UCG, Cloud Key) controller into Ansible hosts and groups. Use when writing or reviewing a *.unifi.yml inventory, choosing UniFi credentials (password, TOTP, TOKEN cookie), targeting playbooks at UniFi-discovered hosts, or fixing an empty inventory, a wrong ansible_host, renamed hosts, or login, TLS, 429 or aiounifi errors.
+description: Configure, run and debug the aioue.network.unifi Ansible dynamic inventory plugin, which turns clients and devices on a UniFi (Ubiquiti UDM, UCG, Cloud Key) controller into Ansible hosts and groups. Use when writing or reviewing a *.unifi.yml inventory, choosing UniFi credentials (API key, password, TOTP, TOKEN cookie), targeting playbooks at UniFi-discovered hosts, or fixing an empty inventory, a wrong ansible_host, renamed hosts, or login, TLS, 429 or aiounifi errors.
 ---
 
 # aioue.network.unifi inventory
@@ -11,12 +11,12 @@ Sources of truth, newest first: `ansible-doc -t inventory aioue.network.unifi` f
 
 ## Rules
 
-- **Never put secrets in inventory YAML as plain text.** Use `UNIFI_USERNAME` / `UNIFI_PASSWORD` (and `UNIFI_TOTP_SECRET`) in the environment, or a Jinja2 `unvault` lookup into an Ansible Vault file. Never print, log or commit credentials, `TOKEN` cookies or TOTP seeds.
-- **Know which credential wins.** YAML values win over environment values, so leave a credential out of the YAML when the environment should supply it. A non-empty `token` (including a stray `UNIFI_TOKEN`) disables password login whatever its source; unset it when using a password.
+- **Never put secrets in inventory YAML as plain text.** Use `UNIFI_API_KEY`, or `UNIFI_USERNAME` / `UNIFI_PASSWORD` (and `UNIFI_TOTP_SECRET`), in the environment, or a Jinja2 `unvault` lookup into an Ansible Vault file. Never print, log or commit API keys, credentials, `TOKEN` cookies or TOTP seeds.
+- **Know which credential wins.** YAML values win over environment values, so leave a credential out of the YAML when the environment should supply it. A non-empty `token` (including a stray `UNIFI_TOKEN`) disables password login whatever its source; unset it when using a password. `api_key` is different: it is mutually exclusive with `token`, `username`, `password` and `totp_secret`, and any of them set, in YAML or in the environment, is an error that names the options. Unset the stray variable rather than adding the key beside it.
 - **Do not target `all`.** The inventory holds every recently seen client: phones, TVs, speakers, cameras. Run plays against named groups or `--limit` lists of managed hosts, and check the host list with `ansible-inventory --graph` before a live run.
 - **Keep certificate checks on.** `validate_certs` defaults to `true`. For a self-signed or private-CA controller, trust the CA (`SSL_CERT_FILE` or the system store) and use a URL that matches the certificate. Set `validate_certs: false` only when the user accepts an unverified connection, and say so when you do.
-- **Turn on caching** for anything run more than once (`cache: true`, `cache_timeout`). Every uncached run logs in again, and UniFi OS rate-limits logins with HTTP 429.
-- **A Network API key is not a token.** `token` / `UNIFI_TOKEN` takes the UniFi OS `TOKEN` login cookie, which expires and cannot be renewed by the plugin. API keys made under Settings → Integrations do not work. For unattended runs use password login, plus `totp_secret` if the account has 2FA.
+- **Turn on caching** for anything run more than once (`cache: true`, `cache_timeout`). Every uncached password run logs in again, and UniFi OS rate-limits logins with HTTP 429. An API key makes no login, so that limit does not apply, but caching still saves requests.
+- **Use `api_key` for unattended runs.** Create a UniFi Network API key on the console (Settings → Control Plane → Integrations) and pass it as `api_key` / `UNIFI_API_KEY`. It is revocable and needs no login, rate limit or 2FA. It must come from the console in `url`, not from unifi.ui.com. Never pass an API key as `token`: `token` takes the UniFi OS `TOKEN` login cookie, which expires and cannot be renewed by the plugin. Password login (plus `totp_secret` for 2FA accounts) remains the alternative. Requires collection 1.5.0 or later; older releases reject keys.
 - **Never edit the installed collection** under `ansible_collections/aioue/network/`. Configure behaviour in the inventory file; report plugin bugs upstream.
 
 ## Setup
@@ -54,7 +54,14 @@ password: "{{ (lookup('ansible.builtin.unvault', 'secrets.yml') | from_yaml).uni
 
 Load it with `--vault-password-file` or `ANSIBLE_VAULT_PASSWORD_FILE`. Do not use `--ask-vault-pass` in an unattended or agent run; it waits for input.
 
-Use a dedicated local controller account with read access to the Network application. ui.com SSO and 2FA accounts need `totp_secret`: the Base32 setup seed, not a 6-digit code.
+With an API key, the inventory file needs no credential at all when `UNIFI_API_KEY` is exported:
+
+```yaml
+plugin: aioue.network.unifi
+url: https://192.168.1.1
+```
+
+For password login, use a dedicated local controller account with read access to the Network application. ui.com SSO and 2FA accounts need `totp_secret`: the Base32 setup seed, not a 6-digit code.
 
 Add `any_unparsed_is_failed = True` under `[inventory]` in `ansible.cfg` (or `ANSIBLE_INVENTORY_ANY_UNPARSED_IS_FAILED=True` for one run). Without it a failed UniFi source is only a warning, the inventory is empty, and plays report `skipping: no hosts matched`, which looks like success. The tradeoff: with several sources, one source that is down fails the whole run.
 
@@ -111,13 +118,15 @@ Match the error text, then fix the cause, not the symptom. Older releases word s
 | Message or symptom | Cause and fix |
 |--------------------|---------------|
 | `Unable to parse ... as an inventory source`, empty inventory | The source failed and Ansible only warned. Re-run `ansible-inventory --graph -vvv` for the real error; set `any_unparsed_is_failed` |
-| `Authentication required: provide token or username+password` | The environment variables are not exported to this process, or a vault lookup returned an empty value |
+| `Authentication required: provide api_key, token or username+password` | The environment variables are not exported to this process, or a vault lookup returned an empty value |
+| `api_key cannot be combined with ...` | A credential other than the key is set. The message names the options; environment variables count, so look for a stray `UNIFI_USERNAME`, `UNIFI_PASSWORD`, `UNIFI_TOKEN` or `UNIFI_TOTP_SECRET` |
+| `UniFi rejected the API key (401 Unauthorized) ...` | The key is wrong, expired or revoked, or it is a unifi.ui.com key or a `TOKEN` cookie. Make a new Network API key on this console |
 | `url must be an HTTPS controller origin ...` | Use `https://host[:port]` with no path, no trailing `/network`, no `http://` and no credentials |
 | `site must contain only letters ...` | `site` is the short site ID (e.g. `default`), not the display name |
 | `UniFi rejected the login (403 Forbidden) ...` | Wrong username or password, account locked out, or not allowed to sign in. Check which credential source won (see Rules) |
 | `Authentication failed: check username, password, and totp_secret` | The login or a read got HTTP 401. Check the credentials and the TOTP seed |
 | `2FA is required; configure totp_secret ...` | The account has 2FA or is an SSO account. Supply the Base32 seed as `totp_secret` |
-| `Session token expired or invalid ...` | The `TOKEN` cookie expired, or an API key was passed as `token`. Switch to password login |
+| `Session token expired or invalid ...` | The `TOKEN` cookie expired, or an API key was passed as `token`. Use `api_key` for a key, or password login |
 | `UniFi account is not authorized to read this site's inventory` | The account lacks Network access for that site, or `site` is wrong. On 1.4.1 and older a wrong password also shows this |
 | `TLS connection to the UniFi controller failed: certificate not trusted ...` | Untrusted or mismatched certificate. Trust the CA with `SSL_CERT_FILE`, or use a URL the certificate names |
 | `TLS connection to the UniFi controller failed during the handshake ...` | The port does not serve HTTPS, for example an `https://` URL on a plain-HTTP port. Fix `url`; `validate_certs: false` does not help (1.4.3+) |
