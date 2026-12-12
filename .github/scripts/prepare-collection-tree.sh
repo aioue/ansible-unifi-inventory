@@ -22,6 +22,7 @@ rsync -a \
   --exclude .sanity-collections \
   --exclude .sanity-tree-path \
   --exclude tests/_ansible_collections \
+  --exclude tests/live/stack/.env \
   --exclude dist \
   --exclude ansible_collections \
   --exclude '*.tar.gz' \

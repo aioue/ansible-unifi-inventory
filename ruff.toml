@@ -1,6 +1,11 @@
 line-length = 120
 target-version = "py314"
 
+# The live stack's scripts run on the target's system python (Ubuntu 24.04's 3.12)
+# and on a workstation's python3, not the 3.14 the collection needs.
+[per-file-target-version]
+"tests/live/stack/*.py" = "py39"
+
 [lint]
 select = ["E", "F", "I", "UP", "SIM"]
 ignore = [

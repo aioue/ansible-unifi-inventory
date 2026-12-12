@@ -1,0 +1,72 @@
+name: Live
+
+# Runs tests/live against a real UniFi OS Server installed on the runner, so a
+# Network application release that renames a field or changes the login shows up
+# here before users report it. Kept out of ci.yml: the stack downloads about
+# 750MB and takes minutes to start, and a broken stack must not block PRs. This
+# check is not required by branch protection.
+on:
+  # Weekly. stack.sh installs the newest UniFi OS Server on the release channel,
+  # so a new release is tested within a week. The odd minute avoids the
+  # top-of-hour load on GitHub's scheduler.
+  schedule:
+    - cron: "41 4 * * 1"
+  workflow_dispatch:
+    inputs:
+      uos_version:
+        description: UniFi OS Server version to test (for example 6.0.24); empty for the newest release
+        required: false
+        default: ""
+  # release.yml runs this before it publishes.
+  workflow_call:
+    inputs:
+      uos_version:
+        description: UniFi OS Server version to test; empty for the newest release
+        type: string
+        required: false
+        default: ""
+  # Only for changes to the stack or this workflow, and never required.
+  pull_request:
+    paths:
+      - tests/live/**
+      - .github/workflows/live.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: live-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  live:
+    # The runner is a disposable VM with systemd and podman, which is what the
+    # UniFi OS Server installer expects, so it installs directly on the runner.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.14"
+      - name: Install declared dependencies
+        run: bash .github/scripts/install-ci-dependencies.sh latest
+      - name: Start UniFi OS Server
+        env:
+          UNIFI_LIVE_TARGET: host
+          UNIFI_LIVE_UOS_VERSION: ${{ inputs.uos_version }}
+        run: tests/live/stack/stack.sh up
+      - name: Run the live suite
+        env:
+          # Fail rather than skip when the stack is not usable.
+          UNIFI_LIVE_REQUIRED: "1"
+        run: pytest tests/live -v -rs -p no:cacheprovider
+      - name: Diagnose
+        if: failure()
+        env:
+          UNIFI_LIVE_TARGET: host
+        run: |
+          tests/live/stack/stack.sh status || true
+          sudo journalctl -u uosserver.service --no-pager -n 200 || true
+          sudo journalctl -u unifi-live-inform-proxy --no-pager -n 50 || true
+          podman logs --tail 100 unifi-live-emu || true

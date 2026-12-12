@@ -1,0 +1,49 @@
+# A throwaway Linux VM for UniFi OS Server, used by stack.sh on a workstation.
+#
+# UniFi OS Server installs as a systemd service with sudo. The VM gives it that
+# host without touching the workstation: everything it installs lives under
+# ~/.lima and disappears with `stack.sh purge`.
+#
+# The VM runs the host's own architecture (Lima's default), and Ubiquiti ships
+# both linux-x64 and linux-arm64 installers, so an Apple silicon Mac runs it
+# natively rather than under emulation.
+
+images:
+  - location: "https://cloud-images.ubuntu.com/releases/24.04/release/ubuntu-24.04-server-cloudimg-arm64.img"
+    arch: aarch64
+  - location: "https://cloud-images.ubuntu.com/releases/24.04/release/ubuntu-24.04-server-cloudimg-amd64.img"
+    arch: x86_64
+
+# UniFi OS Server asks for 2 CPUs, 2GB and 10GB. It runs a database, a message
+# broker, a web server and the Network application, so the memory is doubled.
+cpus: 4
+memory: "4GiB"
+disk: "30GiB"
+
+# Nothing from the host is mounted. stack.sh copies in the few files it needs.
+mounts: []
+
+containerd:
+  system: false
+  user: false
+
+provision:
+  - mode: system
+    script: |
+      #!/bin/bash
+      set -eux
+      export DEBIAN_FRONTEND=noninteractive
+      apt-get update
+      # The installer hands its image to the machine's podman (4.9.3 or newer,
+      # with pasta networking). Ubuntu 24.04 ships podman 4.9.3.
+      apt-get install -y podman passt uidmap curl ca-certificates python3 python3-cryptography
+      podman --version
+
+portForwards:
+  # Loopback only. The console serves on 11443 inside the machine; the device
+  # emulator runs inside the VM too, so the inform port is not forwarded.
+  - guestPort: 11443
+    hostIP: "127.0.0.1"
+    hostPort: 11443
+  - guestPortRange: [1, 65535]
+    ignore: true
