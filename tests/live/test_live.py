@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import time
 import warnings
 
@@ -34,6 +35,11 @@ def by_mac(hostvars):
 
 def members(groups, group):
     return set(groups.get(group, {}).get("hosts", []))
+
+
+def group_name(name):
+    """The plugin's group-name sanitising."""
+    return re.sub(r"[^a-z0-9_]", "_", name.lower())
 
 
 def test_password_login_lists_clients_and_devices_and_builds_groups(live, inventory):
@@ -85,12 +91,23 @@ def test_password_login_lists_clients_and_devices_and_builds_groups(live, invent
     assert members(groups, "live_kind_uap") == {ap_name}
     assert members(groups, "live_kind_client") == {laptop_name, nas_name}
 
+    # The uplink device's name, whatever the controller called it, from the device fetch above.
+    assert nas["switch_name"] == switch["unifi_name"]
+    assert laptop["ap_name"] == ap["unifi_name"]
+    assert members(groups, f"switch_{group_name(switch['unifi_name'])}") == {nas_name}
+    assert members(groups, f"ap_{group_name(ap['unifi_name'])}") == {laptop_name}
+
 
 def test_session_token_login(live, inventory):
     # The probe's login cookie, so this run makes no login of its own.
     result, _groups, hostvars = inventory(token=live["probe"]["token"])
     assert result.returncode == 0, result.stderr
-    assert set(by_mac(hostvars)) == set(CLIENTS)
+    hosts = by_mac(hostvars)
+    assert set(hosts) == set(CLIENTS)
+    # Without include_devices the device list is still read to name each client's uplink.
+    assert "Unable to fetch UniFi device names" not in result.stderr
+    assert hosts[WIRED["mac"]][1].get("switch_name")
+    assert hosts[WIRELESS["mac"]][1].get("ap_name")
 
 
 def test_password_with_totp_login(live, inventory):

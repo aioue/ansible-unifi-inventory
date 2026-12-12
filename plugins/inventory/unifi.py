@@ -29,7 +29,7 @@ DOCUMENTATION = r"""
     description:
         - Discovers UniFi clients and optionally devices from a UniFi OS controller
         - Supports a UniFi Network API key, session token, username/password, and password with totp_secret (2FA / SSO)
-        - Groups hosts by connection type (wired/wireless), SSID, VLAN, and device type
+        - Groups hosts by connection type (wired/wireless), SSID, VLAN, uplink switch or access point, and device type
     extends_documentation_fragment:
         - ansible.builtin.constructed
         - ansible.builtin.inventory_cache
@@ -119,6 +119,20 @@ DOCUMENTATION = r"""
             default: false
             env:
                 - name: UNIFI_INCLUDE_DEVICES
+        resolve_uplink_names:
+            description:
+                - Name the switch or access point each client is connected to.
+                - A wired client gets C(switch_name) and joins C(switch_<name>).
+                - A wireless client gets C(ap_name) and joins C(ap_<name>).
+                - The name is the C(name) of the device whose MAC is the client's C(sw_mac) or C(ap_mac).
+                  It is left unset when no named device has that MAC.
+                - The names come from the device list. With O(include_devices) V(false) or O(exclude_devices) V(true)
+                  that is one extra API request per run, and the devices still do not become hosts.
+                - If that request fails, discovery continues without the names and warns.
+                - Has no effect when O(exclude_clients) is V(true).
+            type: bool
+            default: true
+            version_added: 1.5.0
         exclude_clients:
             description:
                 - Exclude UniFi clients from the inventory output.
@@ -239,6 +253,10 @@ keyed_groups:
   - key: ssid
     prefix: ssid
     separator: ""
+  # One group per uplink device, wired or wireless (uplink_office_ap). The plugin
+  # already builds switch_<name> and ap_<name>; this merges them.
+  - key: switch_name | default(ap_name) | default('') | lower | regex_replace('[^a-z0-9_]', '_')
+    prefix: uplink
 """
 
 import asyncio
@@ -579,6 +597,26 @@ def _build_outlets(device: Any) -> List[Dict[str, Any]]:
     return _inventory_value(outlets)
 
 
+def _uplink_names(devices: Iterable[Tuple[Any, Any]]) -> Dict[str, str]:
+    """Map lowercased device MACs to controller names for client uplink lookup.
+
+    Unnamed and malformed rows are skipped. A MAC listed twice with different
+    names is dropped rather than guessed.
+    """
+    names: Dict[str, str] = {}
+    ambiguous: set[str] = set()
+    for mac, name in devices:
+        if not isinstance(mac, str) or not isinstance(name, str) or not name.strip():
+            continue
+        key = mac.lower()
+        if key in names and names[key] != name:
+            ambiguous.add(key)
+        names[key] = name
+    for key in ambiguous:
+        del names[key]
+    return names
+
+
 def _set_optional_hostvar(hostvars: Dict[str, Any], key: str, value: Any) -> None:
     """Set a host variable when the source value is present."""
     if value is None:
@@ -772,6 +810,7 @@ class InventoryModule(BaseInventoryPlugin, Constructable, Cacheable):
                 "allow_historical_addresses",
                 "strict_records",
                 "validate_certs",
+                "resolve_uplink_names",
             )
         }
         # Authentication material must never be copied into persistent cache data.
@@ -898,8 +937,10 @@ class InventoryModule(BaseInventoryPlugin, Constructable, Cacheable):
         vlan_names: Dict[int, str],
         current_time: float,
         last_seen_threshold: float,
+        uplink_names: Dict[str, str] | None = None,
     ) -> Dict[str, Any] | None:
         """Build a host dict for a UniFi client, or None if it should be skipped."""
+        uplink_names = uplink_names or {}
         raw = getattr(client, "raw", None) or {}
         if not isinstance(raw, dict):
             raise ValueError("client raw data must be a dictionary")
@@ -990,10 +1031,14 @@ class InventoryModule(BaseInventoryPlugin, Constructable, Cacheable):
             ap_mac = getattr(client, "access_point_mac", None) or getattr(client, "ap_mac", None) or raw.get("ap_mac")
             if ap_mac:
                 hostvars["ap_mac"] = ap_mac
+                if isinstance(ap_mac, str) and ap_mac.lower() in uplink_names:
+                    hostvars["ap_name"] = uplink_names[ap_mac.lower()]
         else:
             sw_mac = getattr(client, "switch_mac", None) or getattr(client, "sw_mac", None) or raw.get("sw_mac")
             if sw_mac:
                 hostvars["sw_mac"] = sw_mac
+                if isinstance(sw_mac, str) and sw_mac.lower() in uplink_names:
+                    hostvars["switch_name"] = uplink_names[sw_mac.lower()]
             sw_port = getattr(client, "switch_port", None) or getattr(client, "sw_port", None) or raw.get("sw_port")
             if sw_port:
                 # Ansible reserves "port"; this is a physical switch port, not a connection port.
@@ -1057,11 +1102,17 @@ class InventoryModule(BaseInventoryPlugin, Constructable, Cacheable):
         group_sources: Dict[str, List[str]] = {}
         if is_wired:
             groups.append("unifi_wired_clients")
+            switch_name = hostvars.get("switch_name")
+            if switch_name:
+                _remember_group(groups, group_sources, f"switch_{sanitize_group_name(switch_name)}", switch_name)
         else:
             groups.append("unifi_wireless_clients")
             ssid = hostvars.get("ssid")
             if ssid:
                 _remember_group(groups, group_sources, f"ssid_{sanitize_group_name(ssid)}", ssid)
+            ap_name = hostvars.get("ap_name")
+            if ap_name:
+                _remember_group(groups, group_sources, f"ap_{sanitize_group_name(ap_name)}", ap_name)
 
         if network:
             _remember_group(groups, group_sources, f"network_{sanitize_group_name(network)}", network)
@@ -1422,6 +1473,27 @@ class InventoryModule(BaseInventoryPlugin, Constructable, Cacheable):
                 self.display.warning(f"Skipping UniFi network {name!r} with VLAN id {vlan_id!r}")
         return vlan_names
 
+    async def _fetch_uplink_names(self, controller) -> Dict[str, str]:
+        """Read device names for client uplinks without adding devices as hosts.
+
+        The names are optional enrichment, like VLAN names: a failed or malformed
+        device list warns and leaves switch_name and ap_name unset.
+        """
+        try:
+            response = await self._read_with_retry(lambda: controller.request(controller.devices.api_request))
+        except (TimeoutError, AiounifiException, json.JSONDecodeError) as error:
+            self.display.warning(
+                f"Unable to fetch UniFi device names ({type(error).__name__}); switch_name and ap_name are not set"
+            )
+            return {}
+        data = response.get("data") if isinstance(response, dict) else None
+        if not isinstance(data, list):
+            self.display.warning(
+                "Unable to fetch UniFi device names (invalid response); switch_name and ap_name are not set"
+            )
+            return {}
+        return _uplink_names((record.get("mac"), record.get("name")) for record in data if isinstance(record, dict))
+
     def _controller_error(self, error: Exception) -> AnsibleError | None:
         """Translate a controller failure without echoing response bodies.
 
@@ -1498,6 +1570,7 @@ class InventoryModule(BaseInventoryPlugin, Constructable, Cacheable):
         fetch_devices = self.get_option("include_devices") and not self.get_option("exclude_devices")
         if not fetch_clients and not fetch_devices:
             raise AnsibleError("Nothing to fetch from UniFi: enable clients or devices")
+        resolve_uplinks = fetch_clients and bool(self.get_option("resolve_uplink_names"))
 
         validate_certs = self.get_option("validate_certs")
         timeout = aiohttp.ClientTimeout(total=self.get_option("api_timeout"))
@@ -1553,6 +1626,15 @@ class InventoryModule(BaseInventoryPlugin, Constructable, Cacheable):
             if fetch_devices:
                 await self._fetch_handler_records(controller, controller.devices)
 
+            uplink_names: Dict[str, str] = {}
+            if resolve_uplinks:
+                if fetch_devices:
+                    uplink_names = _uplink_names(
+                        (mac, getattr(device, "name", None)) for mac, device in _iter_handler_items(controller.devices)
+                    )
+                else:
+                    uplink_names = await self._fetch_uplink_names(controller)
+
             vlan_names: Dict[int, str] = {}
             if fetch_clients:
                 try:
@@ -1573,7 +1655,14 @@ class InventoryModule(BaseInventoryPlugin, Constructable, Cacheable):
             if fetch_clients:
                 for mac, client in _iter_handler_items(controller.clients):
                     self._append_record(
-                        hosts, mac, client, self._build_client_host, vlan_names, current_time, last_seen_threshold
+                        hosts,
+                        mac,
+                        client,
+                        self._build_client_host,
+                        vlan_names,
+                        current_time,
+                        last_seen_threshold,
+                        uplink_names,
                     )
             if fetch_devices:
                 for mac, device in _iter_handler_items(controller.devices):

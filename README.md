@@ -92,6 +92,7 @@ Inventory YAML values take precedence over environment values. Keep credentials 
 | `validate_certs` | `UNIFI_VALIDATE_CERTS`, `UNIFI_VERIFY_SSL` | `true` |
 | `api_timeout` | - | `30` seconds per request |
 | `include_devices` | `UNIFI_INCLUDE_DEVICES` | `false` |
+| `resolve_uplink_names` | - | `true`; name each client's switch or access point (`switch_name`, `ap_name`) |
 | `exclude_clients` | `UNIFI_EXCLUDE_CLIENTS` | `false`; skips client fetching |
 | `exclude_devices` | `UNIFI_EXCLUDE_DEVICES` | `false`; overrides `include_devices` |
 | `last_seen_minutes` | `UNIFI_LAST_SEEN_MINUTES` | `30`; client recency limit, must be greater than zero |
@@ -112,7 +113,7 @@ IPv4 is preferred, then a current usable IPv6 address, including an IPv6 address
 
 ## Groups and host variables
 
-Clients join `unifi_clients` and either `unifi_wired_clients` or `unifi_wireless_clients`. Available network metadata adds `ssid_<name>`, `network_<name>`, `vlan_<id>`, and `vlan_<name>` groups. Group names use lowercase letters, digits, and underscores. Distinct names that sanitize to one group, such as `Home WiFi` and `home_wifi`, share that group and produce one warning.
+Clients join `unifi_clients` and either `unifi_wired_clients` or `unifi_wireless_clients`. Available network metadata adds `ssid_<name>`, `network_<name>`, `vlan_<id>`, and `vlan_<name>` groups. A wired client also joins `switch_<name>`, named after the switch (or gateway) it is plugged into, and a wireless client joins `ap_<name>`, named after its access point. Group names use lowercase letters, digits, and underscores. Distinct names that sanitize to one group, such as `Home WiFi` and `home_wifi`, share that group and produce one warning.
 
 With `include_devices: true`, infrastructure joins `unifi_devices` and its type group, such as `unifi_uap` or `unifi_usw`. State and capabilities can add `device_state_connected`, `unifi_upgradable`, `unifi_overheating`, or `unifi_poe_powered`.
 
@@ -127,6 +128,8 @@ Typical client variables:
   "is_wired": false,
   "site": "default",
   "ssid": "home.iot",
+  "ap_mac": "aa:bb:cc:00:00:02",
+  "ap_name": "Office AP",
   "network": "IoT",
   "vlan": 30,
   "vlan_name": "IoT",
@@ -136,6 +139,8 @@ Typical client variables:
 ```
 
 Clients can also expose IPv6 addresses, upstream AP/switch MACs, `switch_port`, reservation address, guest/blocked status, lifecycle timestamps, and manufacturer information. Devices expose model, type, firmware, adoption/state, uptime, available firmware updates, uplink, PoE port, temperature, outlet, and system-stat information when reported. A gateway's `ansible_host` is its LAN address, not the WAN address UniFi reports in `ip`. Optional variables are omitted when unavailable. Inspect a host with `ansible-inventory --host HOST` before using optional fields in expressions.
+
+`switch_name` (wired clients) and `ap_name` (wireless clients) are the UniFi names of the devices whose MACs are in `sw_mac` and `ap_mac`. They come from the device list, so without `include_devices: true` each run makes one extra request for it; the devices still do not become hosts. A name is left unset when no named device has that MAC, and both are left unset, with a warning, when the device list cannot be read. Set `resolve_uplink_names: false` to skip the lookup and the extra request.
 
 ## Filtering and composed groups
 
@@ -158,6 +163,10 @@ keyed_groups:
   - key: network
     prefix: network
     separator: "_"
+  # One group per uplink device, wired or wireless: uplink_office_ap.
+  # An empty key makes no group, so this also works with strict: true.
+  - key: switch_name | default(ap_name) | default('') | lower | regex_replace('[^a-z0-9_]', '_')
+    prefix: uplink
 ```
 
 Use `strict: true` to fail when a composed expression cannot be evaluated. This is Ansible's constructed-inventory option.
