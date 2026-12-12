@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+**Inventory:**
+
+- Report a `site` that does not exist as a missing site instead of bad credentials. UniFi answers a read of an unknown site with HTTP 401, which was reported as a rejected API key, expired token or failed login. When a read gets 401, the plugin now reads the site list once, and if `site` is not in it the error names `site` and lists the site names the credential can read. If that read fails or the site is listed, the original credential message is unchanged. A successful run makes no extra request.
+
 ## 1.5.0 (2026-12-12)
 
 **Inventory:**

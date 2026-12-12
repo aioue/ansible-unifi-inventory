@@ -122,14 +122,15 @@ Match the error text, then fix the cause, not the symptom. Older releases word s
 | `Authentication required: provide api_key, token or username+password` | The environment variables are not exported to this process, or a vault lookup returned an empty value |
 | `api_key cannot be combined with ...` | A credential other than the key is set. The message names the options; environment variables count, so look for a stray `UNIFI_USERNAME`, `UNIFI_PASSWORD`, `UNIFI_TOKEN` or `UNIFI_TOTP_SECRET` |
 | `UniFi rejected the API key (401 Unauthorized) ...` | The key is wrong, expired or revoked, or it is a unifi.ui.com key or a `TOKEN` cookie. Make a new Network API key on this console |
-| `UniFi API key is not authorized to read this site's inventory (403 Forbidden) ...` | `site` is wrong, or the account that created the key cannot read that site |
+| `UniFi site '...' was not found on this controller, or the account or API key cannot access it ...` | `site` is wrong, or the credential cannot read that site. Any auth method. The message lists the readable site names; use one as `site` |
+| `UniFi API key is not authorized to read this site's inventory (403 Forbidden) ...` | The account that created the key cannot read that site |
 | `url must be an HTTPS controller origin ...` | Use `https://host[:port]` with no path, no trailing `/network`, no `http://` and no credentials |
 | `site must contain only letters ...` | `site` is the short site ID (e.g. `default`), not the display name |
 | `UniFi rejected the login (403 Forbidden) ...` | Wrong username or password, account locked out, or not allowed to sign in. Check which credential source won (see Rules) |
-| `Authentication failed: check username, password, and totp_secret` | The login or a read got HTTP 401. Check the credentials and the TOTP seed |
+| `Authentication failed: check username, password, and totp_secret` | The login or a read got HTTP 401. Check the credentials and the TOTP seed. A wrong `site` reads as the site-not-found message instead (older releases show this for a wrong `site` too) |
 | `2FA is required; configure totp_secret ...` | The account has 2FA or is an SSO account. Supply the Base32 seed as `totp_secret` |
 | `Session token expired or invalid ...` | The `TOKEN` cookie expired, or an API key was passed as `token`. Use `api_key` for a key, or password login |
-| `UniFi account is not authorized to read this site's inventory` | The account lacks Network access for that site, or `site` is wrong. On 1.4.1 and older a wrong password also shows this |
+| `UniFi account is not authorized to read this site's inventory` | The account lacks Network access for that site. On 1.4.1 and older a wrong password also shows this |
 | `TLS connection to the UniFi controller failed: certificate not trusted ...` | Untrusted or mismatched certificate. Trust the CA with `SSL_CERT_FILE`, or use a URL the certificate names |
 | `TLS connection to the UniFi controller failed during the handshake ...` | The port does not serve HTTPS, for example an `https://` URL on a plain-HTTP port. Fix `url`; `validate_certs: false` does not help (1.4.3+) |
 | `Cannot connect to the UniFi controller ...` / `... timed out ...` | Wrong host or port, no route (VPN, VLAN, firewall), or a slow controller. Raise `api_timeout` only after reachability is confirmed |

@@ -75,6 +75,10 @@ def controller(tmp_path):
         # unmatched sw_mac, for switch_name and ap_name.
         uplinks=False,
         device_status=200,
+        # Site names served by /proxy/network/api/self/sites; any other site is unknown.
+        sites=["default"],
+        # Replaces the site list body when set (to exercise malformed responses).
+        sites_body=None,
     )
 
     async def handle(request):
@@ -107,9 +111,25 @@ def controller(tmp_path):
             response = web.json_response({"meta": {"rc": "ok"}})
             response.set_cookie("TOKEN", state.token, secure=True, httponly=True)
             return response
+        authenticated = state.api_key is not None or request.cookies.get("TOKEN") == state.token
+        if request.path == "/proxy/network/api/self/sites":
+            # Not site-scoped: answers for any valid credential.
+            if not authenticated:
+                return web.json_response({}, status=401)
+            if state.status != 200:
+                return web.json_response({}, status=state.status)
+            if state.sites_body is not None:
+                return web.json_response(state.sites_body)
+            return web.json_response(
+                {"meta": {"rc": "ok"}, "data": [{"name": name, "desc": f"{name} site"} for name in state.sites]}
+            )
+        site_match = re.match(r"/proxy/network/api/s/([^/]+)/", request.path)
+        if site_match and site_match.group(1) not in state.sites:
+            # Measured on UniFi Network 11.1.61: an unknown site is a 401, not a 404.
+            return web.json_response({"meta": {"rc": "error", "msg": "api.err.NoSiteContext"}, "data": []}, status=401)
         if not request.path.startswith("/proxy/network/api/s/default/"):
             return web.json_response({}, status=404)
-        if state.api_key is None and request.cookies.get("TOKEN") != state.token:
+        if not authenticated:
             return web.json_response({}, status=401)
         if state.status != 200:
             return web.json_response({}, status=state.status)
@@ -484,6 +504,88 @@ def test_auth_failures_do_not_retry_login(controller, inventory_cli, status, exp
     assert result.returncode != 0
     assert expected in result.stderr
     assert controller.logins == 1
+
+
+SITE_PATH = "/proxy/network/api/self/sites"
+
+
+def site_list_reads(controller):
+    return [request for request in controller.seen if request.path == SITE_PATH]
+
+
+@pytest.mark.parametrize("method", ["api_key", "password"])
+def test_wrong_site_is_reported_as_a_missing_site_not_bad_credentials(controller, inventory_cli, method):
+    options = {"site": "nosuchsite"}
+    if method == "api_key":
+        controller.api_key = API_KEY
+        options |= {"username": None, "password": None, "api_key": API_KEY}
+    result, _hosts = inventory_cli(flags=("-vvv",), **options)
+    assert result.returncode != 0
+    assert "UniFi site 'nosuchsite' was not found on this controller" in result.stderr
+    assert "Sites this credential can read: default" in result.stderr
+    assert "rejected the API key" not in result.stderr
+    assert "Authentication failed" not in result.stderr
+    # The NoSiteContext body is never echoed.
+    assert "NoSiteContext" not in result.stdout + result.stderr
+    assert len(site_list_reads(controller)) == 1
+    assert controller.logins == (1 if method == "password" else 0)
+
+
+def test_wrong_site_with_a_token_is_reported_as_a_missing_site(controller, inventory_cli):
+    result, _hosts = inventory_cli(username=None, password=None, token=controller.token, site="nosuchsite")
+    assert result.returncode != 0
+    assert "UniFi site 'nosuchsite' was not found on this controller" in result.stderr
+    assert controller.logins == 0
+
+
+def test_wrong_site_lists_only_well_formed_names_and_caps_the_list(controller, inventory_cli):
+    controller.api_key = API_KEY
+    controller.sites = [f"site{number:02d}" for number in range(11)] + ["bad name<script>"]
+    result, _hosts = inventory_cli(username=None, password=None, api_key=API_KEY, site="nosuchsite")
+    assert result.returncode != 0
+    assert "site00, site01, site02, site03, site04, site05, site06, site07, site08, site09 and 1 more" in result.stderr
+    assert "bad name" not in result.stderr
+    assert "<script>" not in result.stderr
+
+
+def test_bad_api_key_with_a_wrong_site_keeps_the_credential_message(controller, inventory_cli):
+    controller.api_key = API_KEY
+    result, _hosts = inventory_cli(username=None, password=None, api_key="wrong-Api-Key-9876543210", site="nosuchsite")
+    assert result.returncode != 0
+    assert "UniFi rejected the API key (401 Unauthorized): check api_key" in result.stderr
+    assert "was not found" not in result.stderr
+
+
+def test_listed_site_that_still_gets_401_keeps_the_credential_message(controller, inventory_cli):
+    # A 401 on a site the credential can list is not a site problem.
+    controller.api_key = API_KEY
+    controller.sites = ["default", "other"]
+    controller.status = 401
+    result, _hosts = inventory_cli(username=None, password=None, api_key=API_KEY)
+    assert result.returncode != 0
+    assert "UniFi rejected the API key (401 Unauthorized): check api_key" in result.stderr
+    assert "was not found" not in result.stderr
+
+
+@pytest.mark.parametrize(
+    "body", [[], {"meta": {"rc": "ok"}}, {"data": {"name": "default"}}, {"data": ["default", None]}]
+)
+def test_malformed_site_list_keeps_the_credential_message(controller, inventory_cli, body):
+    controller.api_key = API_KEY
+    controller.sites_body = body
+    result, _hosts = inventory_cli(username=None, password=None, api_key=API_KEY, site="nosuchsite")
+    assert result.returncode != 0
+    assert "UniFi rejected the API key (401 Unauthorized): check api_key" in result.stderr
+    assert "Traceback" not in result.stderr
+
+
+def test_successful_runs_do_not_read_the_site_list(controller, inventory_cli):
+    password_result, _hosts = inventory_cli()
+    assert password_result.returncode == 0, password_result.stderr
+    controller.api_key = API_KEY
+    key_result, _hosts = inventory_cli(username=None, password=None, api_key=API_KEY)
+    assert key_result.returncode == 0, key_result.stderr
+    assert not site_list_reads(controller)
 
 
 def test_login_forbidden_names_credentials_not_site_permission(controller, inventory_cli):
