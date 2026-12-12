@@ -1,7 +1,8 @@
 """The plugin against a real UniFi OS Server and Network application.
 
 The expected devices and clients are read from the stack's own fleet files, so
-the stack and the assertions cannot drift apart. Hosts are matched by MAC rather
+those cannot drift apart from the assertions. The network and WLAN names
+("Servers", "live-ssid") are the ones setup.py creates. Hosts are matched by MAC rather
 than by name: the controller names an adopted device after its model ("U7 Pro"),
 and a release that changes that default is not a plugin failure.
 
