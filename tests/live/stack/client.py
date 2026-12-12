@@ -7,6 +7,7 @@ serves a self-signed certificate on loopback.
 
 from __future__ import annotations
 
+import http.client
 import http.cookiejar
 import json
 import ssl
@@ -76,7 +77,8 @@ class Console:
                 if status not in (502, 503, 504) and not isinstance(body_, str):
                     return status, body_
                 last = (status, body_)
-            except (TimeoutError, ConnectionError, urllib.error.URLError) as error:
+            # OSError covers refusals, URLError and read timeouts (socket.timeout on 3.9).
+            except (OSError, http.client.HTTPException) as error:
                 last = (0, str(error))
             if attempt + 1 < attempts:
                 print(f"{path} is not ready ({str(last[1])[:80]!r}); retrying", file=sys.stderr)

@@ -17,6 +17,7 @@ authentication method.
 
 from __future__ import annotations
 
+import http.client
 import importlib.util
 import json
 import os
@@ -89,9 +90,12 @@ def pytest_configure(config):
     if not {"UNIFI_LIVE_URL", "UNIFI_LIVE_USERNAME", "UNIFI_LIVE_PASSWORD"} <= settings.keys():
         config.unifi_live["skip"] = "no live stack: run tests/live/stack/stack.sh up"
         return
+    if config.getoption("collectonly"):
+        # Listing the tests needs no console, and a login counts against its rate limit.
+        return
     try:
         config.unifi_live["probe"] = _probe(settings)
-    except (OSError, RuntimeError) as error:
+    except (OSError, http.client.HTTPException, RuntimeError) as error:
         config.unifi_live["skip"] = f"live stack not usable: {error}"
     # CI sets this, so a stack that failed to start fails the job instead of
     # passing it with every test skipped.
@@ -104,6 +108,8 @@ def pytest_report_header(config):
     if live["skip"]:
         return [live["skip"]]
     probe = live["probe"]
+    if not probe:  # --collect-only
+        return []
     line = f"UniFi OS Server {probe['uos']}, UniFi Network application {probe['network']}"
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:
@@ -115,8 +121,11 @@ def pytest_report_header(config):
 def pytest_collection_modifyitems(config, items):
     reason = config.unifi_live["skip"]
     if reason:
+        # The hook sees every collected item, so `pytest tests` must not skip the unit suite too.
+        live_dir = Path(__file__).parent
         for item in items:
-            item.add_marker(pytest.mark.skip(reason=reason))
+            if live_dir in item.path.parents:
+                item.add_marker(pytest.mark.skip(reason=reason))
 
 
 @pytest.fixture(scope="session")
