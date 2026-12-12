@@ -13,6 +13,7 @@ the key is created over the suite's own session.
 from __future__ import annotations
 
 import json
+import os
 import time
 import warnings
 
@@ -121,6 +122,13 @@ def first_value(body, *names):
     return None
 
 
+def skip_or_fail(reason):
+    """Skip, except in CI, where a key that cannot be made must not leave the key tests unrun."""
+    if os.environ.get("UNIFI_LIVE_REQUIRED") == "1":
+        pytest.fail(reason)
+    pytest.skip(reason)
+
+
 @pytest.fixture(scope="session")
 def api_key(live):
     """A Network API key made over the suite's session, and deleted afterwards."""
@@ -129,7 +137,7 @@ def api_key(live):
     # The id the web UI uses for the keys route; which field holds it is not documented.
     user_ids = [value for value in (first_value(user, name) for name in ("unique_id", "id", "uuid")) if value]
     if status != 200 or not user_ids:
-        pytest.skip(f"cannot find the console user's id: GET /api/users/self answered {status}")
+        skip_or_fail(f"cannot find the console user's id: GET /api/users/self answered {status}")
     answers = []
     for user_id in dict.fromkeys(user_ids):
         status, created = console.call(
@@ -142,7 +150,7 @@ def api_key(live):
             break
         answers.append(status)
     else:
-        pytest.skip(f"this console does not create API keys over {KEYS_ROUTE}: it answered {answers}")
+        skip_or_fail(f"this console does not create API keys over {KEYS_ROUTE}: it answered {answers}")
     key_id = first_value(created, "id", "unique_id")
     yield key
     status, _body = console.call("DELETE", f"{KEYS_ROUTE}/keys/{key_id}")
