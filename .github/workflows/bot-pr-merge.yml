@@ -1,6 +1,9 @@
 # Merges Dependabot pull requests once every check on them passes, then starts
 # the base branch's CI (bot merges raise no push event). Logic and options:
 # https://github.com/aioue/.github
+# Pinned to a commit, not @main, so a change there cannot run here with a
+# write token until it is reviewed. Dependabot proposes each new commit as a
+# git SHA bump, which bot-pr-merge leaves open for review.
 name: Bot PR merge
 
 on:
@@ -21,7 +24,7 @@ jobs:
       pull-requests: write
       checks: read
       statuses: read
-    uses: aioue/.github/.github/workflows/bot-pr-merge.yml@main
+    uses: aioue/.github/.github/workflows/bot-pr-merge.yml@020b4e24c68b14cfca910c31ce78d6828c46f0dd # main
     with:
       dispatch: ci.yml
       # Minor and patch updates merge once CI passes. Majors wait for review:
