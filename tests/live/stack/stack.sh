@@ -118,10 +118,10 @@ wait_for_console() {
 }
 
 # Runs informproxy.py as a transient systemd unit, so it outlives this script
-# and is gone after a reboot (when `up` starts it again).
+# and is gone after a reboot (when `up` starts it again). Restarted on every
+# `up`, so an edited clients.json or informproxy.py takes effect.
 start_proxy() {
-    on_target sudo systemctl is-active --quiet unifi-live-inform-proxy && return
-    # A unit that exited stays loaded, and systemd-run refuses a loaded name.
+    # A running unit, or one that exited (it stays loaded), blocks systemd-run.
     on_target sudo systemctl stop unifi-live-inform-proxy >/dev/null 2>&1 || true
     on_target sudo systemctl reset-failed unifi-live-inform-proxy >/dev/null 2>&1 || true
     on_target mkdir -p /tmp/unifi-live
@@ -198,6 +198,11 @@ cmd_up() {
         on_target sudo mkdir -p "$TARGET_DIR"
         to_target "$HERE/install.sh" /tmp/unifi-live-install.sh
         on_target sudo env "UNIFI_LIVE_UOS_VERSION=${UNIFI_LIVE_UOS_VERSION:-}" bash /tmp/unifi-live-install.sh
+    elif [ -n "${UNIFI_LIVE_UOS_VERSION:-}" ]; then
+        local installed_version
+        installed_version="$(on_target cat "$TARGET_DIR/uos-version" 2>/dev/null || true)"
+        [ "$installed_version" = "${UNIFI_LIVE_UOS_VERSION#v}" ] ||
+            die "UniFi OS Server ${installed_version:-of unknown version} is installed, not $UNIFI_LIVE_UOS_VERSION; run $0 purge first"
     fi
     on_target sudo systemctl start uosserver.service
     wait_for_console

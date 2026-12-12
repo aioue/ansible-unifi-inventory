@@ -140,7 +140,10 @@ def wait_for_fleet(console: Console, timeout: float = 300.0) -> None:
             print("every device is connected and every client is listed")
             return
         if time.monotonic() > deadline:
-            raise RuntimeError(f"the controller does not list these devices or clients: {sorted(missing)}")
+            raise RuntimeError(
+                f"the controller does not list these devices or clients: {sorted(missing)}; "
+                "after editing devices.json, run stack.sh down, then stack.sh up"
+            )
         time.sleep(5)
 
 
@@ -155,6 +158,13 @@ def main() -> int:
         print("usage: setup.py account | setup.py site", file=sys.stderr)
         return 2
     status, body = console.call_when_ready("POST", "/api/auth/login", {"username": username, "password": password})
+    if status in (401, 403):
+        print(
+            f"the console refused {username} ({status}): its owner password is not the one in .env, which happens "
+            "when .env was deleted or `up` ran from another checkout; run stack.sh purge, then stack.sh up",
+            file=sys.stderr,
+        )
+        return 1
     if status != 200:
         print(f"login answered {status}: {body}", file=sys.stderr)
         return 1
