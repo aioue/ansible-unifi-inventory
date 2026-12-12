@@ -6,12 +6,16 @@ those cannot drift apart from the assertions. The network and WLAN names
 than by name: the controller names an adopted device after its model ("U7 Pro"),
 and a release that changes that default is not a plugin failure.
 
-Each test is one ansible-inventory run, so one login.
+Each test is one ansible-inventory run, so one login. The API key tests make none:
+the key is created over the suite's own session.
 """
 
 from __future__ import annotations
 
 import json
+import os
+import time
+import warnings
 
 import pytest
 from conftest import STACK
@@ -103,6 +107,81 @@ def test_password_with_totp_login(live, inventory):
     )
     assert result.returncode == 0, result.stderr
     assert set(by_mac(hostvars)) == set(CLIENTS)
+
+
+KEYS_ROUTE = "/proxy/users/api/v2"
+
+
+def first_value(body, *names):
+    """Read a field from a UniFi OS answer, which may wrap its payload in "data"."""
+    for container in (body, body.get("data") if isinstance(body, dict) else None):
+        if isinstance(container, dict):
+            for name in names:
+                if container.get(name):
+                    return container[name]
+    return None
+
+
+def skip_or_fail(reason):
+    """Skip, except in CI, where a key that cannot be made must not leave the key tests unrun."""
+    if os.environ.get("UNIFI_LIVE_REQUIRED") == "1":
+        pytest.fail(reason)
+    pytest.skip(reason)
+
+
+@pytest.fixture(scope="session")
+def api_key(live):
+    """A Network API key made over the suite's session, and deleted afterwards."""
+    console = live["probe"]["console"]
+    status, user = console.call("GET", "/api/users/self")
+    # The id the web UI uses for the keys route; which field holds it is not documented.
+    user_ids = [value for value in (first_value(user, name) for name in ("unique_id", "id", "uuid")) if value]
+    if status != 200 or not user_ids:
+        skip_or_fail(f"cannot find the console user's id: GET /api/users/self answered {status}")
+    answers = []
+    for user_id in dict.fromkeys(user_ids):
+        status, created = console.call(
+            "POST",
+            f"{KEYS_ROUTE}/user/{user_id}/keys",
+            {"name": "ansible-unifi-inventory-live-test", "expired_at": int(time.time()) + 3600},
+        )
+        key = first_value(created, "full_api_key")
+        if status in (200, 201) and key:
+            break
+        answers.append(status)
+    else:
+        skip_or_fail(f"this console does not create API keys over {KEYS_ROUTE}: it answered {answers}")
+    key_id = first_value(created, "id", "unique_id")
+    yield key
+    status, _body = console.call("DELETE", f"{KEYS_ROUTE}/keys/{key_id}")
+    if status not in (200, 204):
+        warnings.warn(f"the live API key {key_id} was not deleted: the console answered {status}", stacklevel=1)
+
+
+def test_api_key_lists_the_same_hosts_as_a_login(live, inventory, api_key):
+    # Same options as the password test, so the same hosts and groups are expected.
+    result, groups, hostvars = inventory(api_key=api_key, include_devices=True)
+    assert result.returncode == 0, result.stderr
+    assert api_key not in result.stdout + result.stderr
+    hosts = by_mac(hostvars)
+    assert set(hosts) == set(CLIENTS) | set(DEVICES), f"hosts by MAC: {sorted(hosts)}"
+    clients = {name for mac, (name, _host) in hosts.items() if mac in CLIENTS}
+    assert members(groups, "unifi_clients") == clients
+    assert members(groups, "unifi_wireless_clients") == {hosts[WIRELESS["mac"]][0]}
+    assert members(groups, "unifi_wired_clients") == {hosts[WIRED["mac"]][0]}
+    assert members(groups, "ssid_live_ssid") == {hosts[WIRELESS["mac"]][0]}
+    assert members(groups, "vlan_servers") == {hosts[WIRED["mac"]][0]}
+    assert members(groups, "unifi_devices") == {hosts[AP["mac"]][0], hosts[SWITCH["mac"]][0]}
+    assert hosts[WIRED["mac"]][1]["switch_port"] == WIRED["port"]
+
+
+def test_wrong_api_key_is_reported_as_rejected(live, inventory, api_key):
+    wrong = "not-a-key-" + api_key[::-1]
+    result, _groups, _hostvars = inventory(api_key=wrong)
+    assert result.returncode != 0
+    assert "rejected the API key" in result.stderr, result.stderr
+    assert wrong not in result.stdout + result.stderr
+    assert api_key not in result.stdout + result.stderr
 
 
 # Last, because a refused login counts against the console's login rate limit.

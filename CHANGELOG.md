@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+**Inventory:**
+
+- Authenticate with a UniFi Network API key (`api_key` or `UNIFI_API_KEY`). The key is sent as the `X-API-KEY` header, so there is no login, session cookie or 2FA, and the key can be revoked in the console. The same hosts, groups and host variables are returned as with a password login. A rejected key is reported as "UniFi rejected the API key (401 Unauthorized)", and a key without access to the site as a 403 that names the key. `api_key` cannot be combined with `token`, `username`, `password` or `totp_secret`, including values from the environment; the error names the options, not their values. Tested on a UCG Max with UniFi Network 11.1.61, and by the live suite on UniFi OS Server 6.0.24 with Network 10.6.109.
+- Point a rejected `token` at the new `api_key` option in its error message.
+
 **Maintenance:**
 
 - Add a live test suite (`tests/live/`) that runs the plugin against a real UniFi OS Server and Network application, with emulated devices and clients. `tests/live/stack/stack.sh up` starts it in a Lima VM. A weekly CI job, also run before each release, installs the newest UniFi OS Server and records its version and the Network application's in the job summary.

@@ -28,7 +28,7 @@ DOCUMENTATION = r"""
         - pyotp >= 2.10.0 (Python library; required for O(totp_secret))
     description:
         - Discovers UniFi clients and optionally devices from a UniFi OS controller
-        - Supports session token, username/password, and password with totp_secret (2FA / SSO)
+        - Supports a UniFi Network API key, session token, username/password, and password with totp_secret (2FA / SSO)
         - Groups hosts by connection type (wired/wireless), SSID, VLAN, and device type
     extends_documentation_fragment:
         - ansible.builtin.constructed
@@ -54,10 +54,20 @@ DOCUMENTATION = r"""
             type: str
             env:
                 - name: UNIFI_PASSWORD
+        api_key:
+            description:
+                - A UniFi Network API key, sent as the C(X-API-KEY) header on the same requests as a login session.
+                - There is no login, session cookie or 2FA, and the key can be revoked in the console.
+                - Create it in the console of the controller named by O(url). It is not a unifi.ui.com cloud (Site Manager) key and not the C(TOKEN) cookie.
+                - Cannot be combined with O(username), O(password), O(token) or O(totp_secret), whether set in the inventory file or in the environment.
+            type: str
+            version_added: 1.5.0
+            env:
+                - name: UNIFI_API_KEY
         token:
             description:
                 - UniFi OS session cookie value (C(TOKEN)); takes precedence over username/password.
-                - This is an expiring login session, not a Network Integrations API key.
+                - This is an expiring login session. For a long-lived credential use O(api_key).
             type: str
             env:
                 - name: UNIFI_TOKEN
@@ -209,6 +219,13 @@ url: https://192.168.1.1
 username: your-account
 password: secret
 totp_secret: BASE32-TOTP-SEED
+validate_certs: true
+
+# Method D: UniFi Network API key (no login, no 2FA). Set UNIFI_API_KEY in the
+# environment so the key stays out of the file. Do not also set username,
+# password, token or totp_secret, here or in the environment.
+plugin: aioue.network.unifi
+url: https://192.168.1.1
 validate_certs: true
 
 # Clients only (skip infrastructure devices)
@@ -659,6 +676,9 @@ class InventoryModule(BaseInventoryPlugin, Constructable, Cacheable):
 
     NAME = "aioue.network.unifi"
 
+    # Set by parse(); the default keeps an instance built without parse() well formed.
+    api_key = ""
+
     def verify_file(self, path):
         """Verify that the inventory file is valid for this plugin."""
         if not super().verify_file(path):
@@ -690,6 +710,9 @@ class InventoryModule(BaseInventoryPlugin, Constructable, Cacheable):
         # Apply Jinja2 templating to connection options so vault lookups in
         # inventory files (e.g. secrets.yml) resolve before authentication.
         self.url = self._template_option("url")
+        self._reject_api_key_with_other_credentials()
+        self.api_key = self._template_option("api_key") or ""
+        # With api_key set, the check above guarantees the other credentials are empty.
         self.token = self._template_option("token") or ""
         # Unused password/vault lookups must not break session-token authentication.
         self.username = "" if self.token else self._template_option("username") or ""
@@ -699,8 +722,12 @@ class InventoryModule(BaseInventoryPlugin, Constructable, Cacheable):
         if not self.url:
             raise AnsibleError("UniFi controller URL is required")
 
-        if not self.token and not (self.username and self.password):
-            raise AnsibleError("Authentication required: provide token or username+password")
+        if not self.api_key and not self.token and not (self.username and self.password):
+            raise AnsibleError("Authentication required: provide api_key, token or username+password")
+        if self.api_key and not (isinstance(self.api_key, str) and re.fullmatch(r"[\x21-\x7e]+", self.api_key)):
+            # The value is never echoed. A trailing newline from a file or a pasted
+            # secret is the usual cause, and the HTTP client would refuse the header.
+            raise AnsibleError("api_key must be a single printable ASCII token without spaces or line breaks")
 
         self._validate_options()
 
@@ -750,6 +777,24 @@ class InventoryModule(BaseInventoryPlugin, Constructable, Cacheable):
         # Authentication material must never be copied into persistent cache data.
         options["url"] = self.url
         return hashlib.sha256(json.dumps(options, sort_keys=True).encode()).hexdigest()
+
+    def _reject_api_key_with_other_credentials(self) -> None:
+        """Refuse an API key that is set together with another credential.
+
+        The check reads the raw options, so it also sees values from the
+        environment, and it does not template the others: an unused vault lookup
+        must not break key authentication. Only option names are reported.
+        """
+        if not self.get_option("api_key"):
+            return
+        conflicts = [name for name in ("token", "username", "password", "totp_secret") if self.get_option(name)]
+        if conflicts:
+            raise AnsibleError(
+                "api_key cannot be combined with "
+                + ", ".join(conflicts)
+                + ". Set only one authentication method; environment variables count"
+                + " (for example a UNIFI_USERNAME or UNIFI_PASSWORD left over from another setup)"
+            )
 
     def _template_option(self, option_name: str) -> str | None:
         """Return an inventory option value, resolving Jinja2 templates if present."""
@@ -1386,13 +1431,25 @@ class InventoryModule(BaseInventoryPlugin, Constructable, Cacheable):
         if isinstance(error, ControllerRedirect):
             return AnsibleError("UniFi controller redirected the request; redirects are not followed")
         if isinstance(error, LoginRequired):
-            message = (
-                "Session token expired or invalid; token requires the TOKEN login cookie, not a Network API key"
-                if self.token
-                else "Authentication failed: check username, password, and totp_secret"
-            )
+            if self.api_key:
+                message = (
+                    "UniFi rejected the API key (401 Unauthorized): check api_key. It must be a UniFi Network "
+                    "API key from this console, not a unifi.ui.com key or a TOKEN cookie"
+                )
+            elif self.token:
+                message = (
+                    "Session token expired or invalid; token requires the TOKEN login cookie. "
+                    "A Network API key goes in api_key"
+                )
+            else:
+                message = "Authentication failed: check username, password, and totp_secret"
             return AnsibleError(message)
         if isinstance(error, (Forbidden, NoPermission)):
+            if self.api_key:
+                return AnsibleError(
+                    "UniFi API key is not authorized to read this site's inventory (403 Forbidden): "
+                    "check site and the permissions of the account that created the key"
+                )
             return AnsibleError("UniFi account is not authorized to read this site's inventory")
         if isinstance(error, TwoFaTokenRequired) or (
             isinstance(error, RequestError) and "no totp_secret configured" in str(error)
@@ -1446,8 +1503,10 @@ class InventoryModule(BaseInventoryPlugin, Constructable, Cacheable):
         timeout = aiohttp.ClientTimeout(total=self.get_option("api_timeout"))
         connector = aiohttp.TCPConnector(ssl=aiohttp_connector_ssl(validate_certs))
         # Controllers commonly use IP origins; aiohttp otherwise rejects their login cookies.
+        # The key is a session header, not a cookie.
+        headers = {"X-API-KEY": self.api_key} if self.api_key else None
         session = OriginLockedClientSession(
-            connector=connector, timeout=timeout, cookie_jar=aiohttp.CookieJar(unsafe=True)
+            connector=connector, timeout=timeout, cookie_jar=aiohttp.CookieJar(unsafe=True), headers=headers
         )
         try:
             parsed = urlsplit(self.url)
@@ -1466,10 +1525,11 @@ class InventoryModule(BaseInventoryPlugin, Constructable, Cacheable):
                 totp_secret=self.totp_secret or None,
             )
             controller = Controller(config)
-            if self.token:
-                # Detection selects /proxy/network and clears cookies, so set TOKEN afterwards.
+            if self.api_key or self.token:
+                # No login. Detection selects /proxy/network and clears cookies, so set TOKEN afterwards.
                 await self._read_with_retry(controller.connectivity.check_unifi_os)
-                session.cookie_jar.update_cookies({"TOKEN": self.token}, URL(self.url))
+                if self.token:
+                    session.cookie_jar.update_cookies({"TOKEN": self.token}, URL(self.url))
             else:
                 # Repeating login can lock out the account; retries are restricted to reads.
                 try:
