@@ -52,7 +52,7 @@ tests/live/stack/stack.sh purge    # delete it
 
 The console rate-limits logins. `up` logs in twice and a suite run three times, so running the suite again straight away usually skips every test with "the console refused the suite's login" (`-rs` shows it), or fails with "UniFi login rate limit reached"; wait a few minutes, or `purge` and `up` for a new console.
 
-The pytest header names the UniFi OS Server and Network application versions under test. Without a running stack every live test is skipped. The TOTP test also skips: UniFi OS offers two-factor login only to UI.com accounts, which a throwaway console cannot create. Set `UNIFI_LIVE_TOTP_USERNAME`, `UNIFI_LIVE_TOTP_PASSWORD` and `UNIFI_LIVE_TOTP_SECRET` to point it at such an account.
+The pytest header names the UniFi OS Server and Network application versions under test. Without a running stack every live test is skipped. The API key tests create a one-hour key over the suite's own session, so they add no login, and delete it afterwards; they skip if the console has no keys route. The TOTP test also skips: UniFi OS offers two-factor login only to UI.com accounts, which a throwaway console cannot create. Set `UNIFI_LIVE_TOTP_USERNAME`, `UNIFI_LIVE_TOTP_PASSWORD` and `UNIFI_LIVE_TOTP_SECRET` to point it at such an account.
 
 The `Live` workflow runs the same suite weekly, before each release (which waits for it to pass), on demand (with an optional version), and on pull requests that change `tests/live/`. On CI the runner is itself a throwaway machine, so `UNIFI_LIVE_TARGET=host` installs straight onto it. That mode refuses to run unless `CI=true`. The workflow is not a required check, so a broken stack does not block pull requests.
 
