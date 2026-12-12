@@ -89,13 +89,13 @@ Inventory YAML values take precedence over environment values. Keep credentials 
 | `totp_secret` | `UNIFI_TOTP_SECRET` | Optional TOTP seed |
 | `token` | `UNIFI_TOKEN` | Existing UniFi OS `TOKEN` session cookie |
 | `site` | `UNIFI_SITE` | `default` |
-| `validate_certs` | `UNIFI_VALIDATE_CERTS`, `UNIFI_VERIFY_SSL` | `true` |
-| `api_timeout` | - | `30` seconds per request |
+| `validate_certs` | `UNIFI_VALIDATE_CERTS`, `UNIFI_VERIFY_SSL` | `true`; `verify_ssl` is an alias. If both variables are set, `UNIFI_VALIDATE_CERTS` wins |
+| `api_timeout` | - | `30` seconds for each request attempt. A transient failure (timeout, dropped connection, 502, 503) is retried up to 3 attempts in all, with 1 s and 2 s back-off, so an unreachable controller with the default takes a little over 90 s to fail |
 | `include_devices` | `UNIFI_INCLUDE_DEVICES` | `false` |
 | `resolve_uplink_names` | - | `true`; name each client's switch or access point (`switch_name`, `ap_name`) |
 | `exclude_clients` | `UNIFI_EXCLUDE_CLIENTS` | `false`; skips client fetching |
 | `exclude_devices` | `UNIFI_EXCLUDE_DEVICES` | `false`; overrides `include_devices` |
-| `last_seen_minutes` | `UNIFI_LAST_SEEN_MINUTES` | `30`; client recency limit, must be greater than zero |
+| `last_seen_minutes` | `UNIFI_LAST_SEEN_MINUTES` | `30`; the plugin reads only currently connected clients, and this filters them by last-seen time. It never adds offline clients, so raising it does not bring back clients that have disconnected. Must be greater than zero |
 | `hostname` | `UNIFI_HOSTNAME` | `name` or `mac` |
 | `hostname_collision` | `UNIFI_HOSTNAME_COLLISION` | `disambiguate` or `fail` |
 | `strict_records` | - | `true`; fail on malformed controller records |
@@ -103,9 +103,9 @@ Inventory YAML values take precedence over environment values. Keep credentials 
 
 Run `ansible-doc -t inventory aioue.network.unifi` for the full option reference.
 
-Friendly names become inventory hostnames. Surrounding whitespace is trimmed, and characters outside letters, digits, underscores, dots, and hyphens become underscores. `unifi_name` keeps the controller's original name and is omitted when that name was not sent. A name that sanitizes to nothing becomes the hyphenated MAC, such as `aa-bb-cc-dd-ee-ff`. A missing name uses the manufacturer and the last four MAC bytes when the controller sent an OUI, and otherwise the MAC with colons turned into underscores. `hostname: mac` uses the hyphenated MAC and stays stable when friendly names change.
+With `hostname: name` a client is named from the first of its UniFi name, its DHCP hostname, then its `display_name`, `alias` and `friendly_name` that is a non-blank string. A blank name such as `"   "` is skipped, so the DHCP hostname behind it is still used. Surrounding whitespace is trimmed, and characters outside letters, digits, underscores, dots, and hyphens become underscores. `unifi_name` holds whichever of those names was used, for example the DHCP hostname when the client has no UniFi name, unsanitized. A name that sanitizes to nothing becomes the hyphenated MAC, such as `aa-bb-cc-dd-ee-ff`. Only when none of them is a non-blank string does a client use the manufacturer (OUI) and the last three MAC bytes when the controller sent an OUI, and otherwise the MAC with colons turned into underscores; `unifi_name` is then omitted. A device uses its UniFi name, and otherwise its model and the last three MAC bytes. `hostname: mac` uses the hyphenated MAC and stays stable when friendly names change.
 
-Duplicate hostnames are renamed with a MAC suffix. `localhost`, `127.0.0.1`, and `::1` are renamed the same way, because Ansible would otherwise treat that client as the implicit localhost. One warning names each shared hostname and how many hosts were renamed. This also applies to names that collide after sanitisation, such as `Living Room` and `Living_Room`. Unique names stay unchanged. Set `hostname_collision: fail` to stop inventory loading instead. Collisions with existing inventory names are checked when combining sources.
+Duplicate hostnames are renamed with a MAC suffix. `localhost`, `127.0.0.1`, and `::1` are renamed the same way, because Ansible would otherwise treat that client as the implicit localhost. One warning names each shared hostname and how many hosts were renamed. This also applies to names that collide after sanitisation, such as `Living Room` and `Living_Room`. Unique names stay unchanged. Set `hostname_collision: fail` to stop inventory loading instead. Only names already in the inventory when this source is parsed are checked against, so list the UniFi source after static sources (`-i static.yml -i prod.unifi.yml`). If the UniFi source comes first, a later source with the same host name merges into the UniFi host silently and can override `ansible_host`.
 
 Malformed client/device records fail inventory loading by default. Set `strict_records: false` to skip them with warnings. This option is independent of Ansible's `strict` setting for composed expressions.
 
@@ -170,6 +170,8 @@ keyed_groups:
     prefix: uplink
 ```
 
+The plugin already builds `ssid_`, `network_`, `vlan_`, `switch_` and `ap_` groups, so do not rebuild them with `keyed_groups`; an `ssid` keyed group duplicates `ssid_<name>` and fails under `strict: true` for wired clients, which have no `ssid`. A keyed group key must be a string or a list of strings, and `vlan` is an integer, which ansible-core rejects ("Invalid group name format ... got _AnsibleTaggedInt"). Convert it with `key: vlan | string`. A client with no `vlan` then fails under `strict: true`; use `key: "[vlan | default('') | string] | select"` to give it no group instead.
+
 Use `strict: true` to fail when a composed expression cannot be evaluated. This is Ansible's constructed-inventory option.
 
 ## Caching
@@ -183,7 +185,7 @@ cache_connection: .cache/unifi_inventory
 cache_timeout: 30
 ```
 
-The cache contains host addresses and network metadata. Keep it private. Configuration changes affecting fetched inventory invalidate existing entries; expired entries refresh automatically. To inspect current controller data, temporarily use `cache: false`.
+The cache contains host addresses and network metadata. Keep it private: the cache file is written with the cache plugin's default permissions (for `jsonfile`, the process umask, typically `0644`), so put `cache_connection` in a private directory. A cached result is served without contacting the controller, so a revoked or changed credential keeps working until `cache_timeout` expires. Configuration changes affecting fetched inventory invalidate existing entries; expired entries refresh automatically. To inspect current controller data, temporarily use `cache: false`.
 
 The former `cache_ttl` / `cache_path` options and `UNIFI_CACHE_TTL` / `UNIFI_CACHE_PATH` variables were removed in 1.1.0. Use the standard Ansible options above.
 
@@ -201,15 +203,18 @@ Use separate inventory sources for different controllers or sites. Ensure connec
 ## Troubleshooting
 
 - Authentication failures: check the account, permissions, credential mode, and TOTP seed. Inventory caching reduces repeated password logins and controller rate limits.
+- "UniFi rejected the login (403 Forbidden)": the username or password is wrong, or the account is locked out or not allowed to sign in to this controller.
+- "UniFi login rate limit reached": UniFi throttles logins. Wait before retrying, and use inventory caching or an API key, which makes no login.
+- "UniFi controller answered 404 Not Found: check that url points at the UniFi OS console ...": `url` reaches a service that is not the UniFi OS console, for example an HTTPS port that answers 404. Use `https://<host>`, normally on port 443, not another service or port.
 - "UniFi rejected the API key (401 Unauthorized)": the key is wrong, expired or revoked, or it is not a Network API key from this console.
 - "UniFi site '...' was not found on this controller, or the account or API key cannot access it": `site` is wrong, or the credential cannot read that site. This applies to every auth method. The message lists the site names the credential can read; `site` takes the short name (for example `default`), not the display name.
 - "UniFi API key is not authorized to read this site's inventory (403 Forbidden)": the account that created the key cannot read that site.
 - "api_key cannot be combined with ...": remove the other credentials, including `UNIFI_USERNAME`, `UNIFI_PASSWORD`, `UNIFI_TOKEN` and `UNIFI_TOTP_SECRET` in the environment.
 - Certificate failures: trust the controller CA and use a URL matching its certificate. The error reads "TLS connection to the UniFi controller failed: certificate not trusted".
 - "TLS connection to the UniFi controller failed during the handshake": the port does not serve HTTPS, for example an `https://` URL on a plain-HTTP port. Check `url`; `validate_certs: false` does not help here.
-- Empty inventory: check `site`, `last_seen_minutes`, exclusion switches, and filters. Devices require `include_devices: true`.
+- Empty inventory: check `site`, `last_seen_minutes` (only connected clients are read, so a client that has disconnected is never listed), exclusion switches, and filters. Devices require `include_devices: true`.
 - Stale data: reduce `cache_timeout` or set `cache: false` for a fresh read.
-- Timeouts: check controller reachability and `api_timeout`.
+- Timeouts: check controller reachability and `api_timeout`. It applies to each request attempt and transient failures are retried, so a failing run can take about three times `api_timeout`.
 - `Unable to parse ... as an inventory source` warning and an empty inventory: by default Ansible treats a source that fails to parse as a warning. Set `any_unparsed_is_failed = True` under `[inventory]` in `ansible.cfg` (or `ANSIBLE_INVENTORY_ANY_UNPARSED_IS_FAILED=True`) so a failure stops the run. With several inventory sources, this also fails the run when only one source is down.
 - aiounifi "not compatible" error: the installed aiounifi changed an API this collection uses. Install a release the collection was tested with, upgrade the collection, or [report it](CONTRIBUTING.md#reporting-bugs).
 
