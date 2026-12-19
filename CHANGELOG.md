@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.6.1 (2026-12-19)
+
+**Documentation:**
+
+- Rewrite the notes for 1.5.0 to 1.6.0 in shorter, plainer sentences. The plugin is the same as in 1.6.0.
+
 ## 1.6.0 (2026-12-19)
 
 **Inventory:**
