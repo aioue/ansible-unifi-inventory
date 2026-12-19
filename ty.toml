@@ -2,8 +2,8 @@
 # requirements-dev.txt.
 
 [environment]
-# The Python the collection needs (README.md, ruff.toml).
-python-version = "3.14"
+# The oldest Python the collection supports (README.md, ruff.toml).
+python-version = "3.13"
 # Where `ansible_collections.aioue.network` and the filter collection resolve,
 # as in the tests: tests/unit/conftest.py links this checkout in there and
 # install-ci-dependencies.sh installs community.library_inventory_filtering_v1.

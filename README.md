@@ -11,15 +11,15 @@ An Ansible inventory plugin that discovers clients and optional infrastructure d
 Install the collection and its Python dependencies in the same environment that runs Ansible. Galaxy installs collection dependencies, but does not install Python libraries.
 
 ```bash
-python3.14 -m venv .venv
+python3 -m venv .venv   # Python 3.13 or newer
 source .venv/bin/activate
 python -m pip install 'ansible-core>=2.21.5' 'aiounifi>=97' 'aiohttp>=3.14.5' PyYAML pyotp
 ansible-galaxy collection install aioue.network
 ```
 
-Python 3.14 or newer is required. The current baseline is Ansible Core 2.21.5, aiounifi 97, and aiohttp 3.14.5. See [requirements.txt](requirements.txt) and [meta/runtime.yml](meta/runtime.yml).
+Python 3.13 or newer is required. The current baseline is Ansible Core 2.21.5, aiounifi 97, and aiohttp 3.14.5. See [requirements.txt](requirements.txt) and [meta/runtime.yml](meta/runtime.yml). Older Ansible Core releases, including 2.20, are not tested and not supported.
 
-CI tests these declared minimums and, daily, the newest releases of aiounifi and Ansible Core. A newer aiounifi can still break the plugin before a fix is released.
+CI tests these declared minimums on Python 3.13 and, daily, the newest releases of aiounifi and Ansible Core on Python 3.14 and 3.15. A newer aiounifi can still break the plugin before a fix is released.
 
 Create `prod.unifi.yml`:
 

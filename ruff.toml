@@ -1,8 +1,8 @@
 line-length = 120
-target-version = "py314"
+target-version = "py313"
 
 # The live stack's scripts run on the target's system python (Ubuntu 24.04's 3.12)
-# and on a workstation's python3, not the 3.14 the collection needs.
+# and on a workstation's python3, not the 3.13 or newer the collection needs.
 [per-file-target-version]
 "tests/live/stack/*.py" = "py39"
 
@@ -18,8 +18,8 @@ ignore = [
 known-first-party = ["ansible_collections.aioue.network"]
 
 [lint.per-file-ignores]
-# Legacy inventory plugin; avoid large typing-only refactors in this pass.
-"plugins/inventory/unifi.py" = ["UP001", "UP006", "UP010", "UP035", "E501"]
+# The DOCUMENTATION block and its long option descriptions.
+"plugins/inventory/unifi.py" = ["E501"]
 "tests/**" = ["SIM117"]
 
 [format]

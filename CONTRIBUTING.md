@@ -4,10 +4,10 @@ Pull requests are welcome. Keep changes focused and include a reproduction for b
 
 ## Development setup
 
-Use Python 3.14 or newer:
+Use Python 3.13 or newer:
 
 ```bash
-python3.14 -m venv .venv
+python3 -m venv .venv
 source .venv/bin/activate
 bash .github/scripts/install-ci-dependencies.sh latest
 ```
@@ -27,14 +27,14 @@ bash .github/scripts/test-artifact.sh dist/aioue-network-*.tar.gz
 bash .github/scripts/prepare-collection-tree.sh
 SANITY_TREE="$(cat .sanity-tree-path)"
 cd "$SANITY_TREE/ansible_collections/aioue/network"
-ANSIBLE_COLLECTIONS_PATH="$SANITY_TREE" ansible-test sanity --local --python 3.14 --color no
+ANSIBLE_COLLECTIONS_PATH="$SANITY_TREE" ansible-test sanity --local --python 3.14 --color no  # the version of your Python
 ```
 
 Use a fresh output directory for each build. The artifact script checks package contents, installs the archive into a temporary collection path, and runs the suite against the installed plugin. Integration tests use a fake HTTP controller with real Ansible and aiounifi.
 
 The sanity helper creates a fresh temporary child directory. `SANITY_ROOT`, if supplied, selects its parent; it never deletes the supplied directory. Temporary test trees remain available for inspection.
 
-CI runs Ruff, source and installed-artifact tests, the ty type check (settings in `ty.toml`), and Ansible sanity with minimum and latest dependency resolutions. Add tests for changed behaviour, update the plugin's `DOCUMENTATION` block for options, and record user-visible changes in `CHANGELOG.md`.
+CI runs Ruff, source and installed-artifact tests, the ty type check (settings in `ty.toml`), and Ansible sanity three times: with the declared minimums on Python 3.13, and with the newest releases on Python 3.14 and 3.15. Ruff and ty are pinned exactly in `requirements-dev.txt`, so every run and your checkout use the same ones. Add tests for changed behaviour, update the plugin's `DOCUMENTATION` block for options, and record user-visible changes in `CHANGELOG.md`.
 
 Do not commit secrets, live inventory files, or `.env` files. Collection content uses GPL-3.0-or-later.
 
