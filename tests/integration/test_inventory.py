@@ -15,6 +15,7 @@ import threading
 import time
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 import ansible._internal
 import pyotp
@@ -145,7 +146,7 @@ def controller(tmp_path):
                 return web.json_response({"meta": {"rc": "ok"}})
             if state.response_mode == "html":
                 return web.Response(text="Login required")
-            clients = [
+            clients: list[dict[str, Any]] = [
                 {
                     "mac": "00:11:22:33:44:55",
                     "name": "NAS",
@@ -249,7 +250,7 @@ def controller(tmp_path):
         site = web.TCPSite(state.runner, "127.0.0.1", 0, ssl_context=context)
         state.site = site
         await site.start()
-        state.url = f"https://127.0.0.1:{site._server.sockets[0].getsockname()[1]}"
+        state.url = f"https://127.0.0.1:{state.runner.addresses[0][1]}"
         ready.set()
 
     def serve():
@@ -320,11 +321,13 @@ def inventory_cli(tmp_path, controller):
         hosts = {}
         # Verbose runs print their banner before the JSON document, which starts on a line of its own.
         start = re.search(r"^\{$", result.stdout, re.MULTILINE)
-        result.document = result.stdout[start.start() :] if start else result.stdout
+        document = result.stdout[start.start() :] if start else result.stdout
+        # The tests read the JSON part as result.document.
+        result.document = document  # ty: ignore[missing-attribute]
         if result.returncode == 0:
-            data = json.loads(result.document)
+            data = json.loads(document)
             # Inventory JSON carries a serialization profile for unsafe strings.
-            data = json.loads(result.document, cls=get_decoder(data["_meta"]["profile"]))
+            data = json.loads(document, cls=get_decoder(data["_meta"]["profile"]))
             hosts = data["_meta"]["hostvars"]
         return result, hosts
 
@@ -519,7 +522,7 @@ def site_list_reads(controller):
 
 @pytest.mark.parametrize("method", ["api_key", "password"])
 def test_wrong_site_is_reported_as_a_missing_site_not_bad_credentials(controller, inventory_cli, method):
-    options = {"site": "nosuchsite"}
+    options: dict[str, str | None] = {"site": "nosuchsite"}
     if method == "api_key":
         controller.api_key = API_KEY
         options |= {"username": None, "password": None, "api_key": API_KEY}

@@ -296,7 +296,7 @@ def test_login_rate_limit_message_handles_authentication_rate_limit_error() -> N
 
 def test_template_option_resolves_jinja() -> None:
     plugin = InventoryModule()
-    plugin.templar = SimpleNamespace(
+    plugin.templar = SimpleNamespace(  # ty: ignore[invalid-assignment]  # stands in for Templar
         is_template=lambda value: "{{" in value,
         template=lambda value: "resolved-secret" if "password" in value else value,
     )
@@ -534,7 +534,7 @@ def test_populate_inventory_serializes_enum_hostvars() -> None:
     with patch.object(plugin, "get_option", side_effect=fake_get_option):
         plugin._populate_inventory(hosts)
 
-    vars = plugin.inventory.get_host("switch").get_vars()
+    vars = plugin.inventory.hosts["switch"].get_vars()
     assert vars["state"] == "CONNECTED"
     json.dumps(vars)
 
@@ -629,7 +629,7 @@ def test_populate_inventory_from_fixture() -> None:
         plugin._populate_inventory(hosts)
 
     assert "phone" in plugin.inventory.hosts
-    assert plugin.inventory.get_host("phone").get_vars()["ansible_host"] == "192.168.1.50"
+    assert plugin.inventory.hosts["phone"].get_vars()["ansible_host"] == "192.168.1.50"
     assert "unifi_clients" in plugin.inventory.groups
     assert "phone" in [h.name for h in plugin.inventory.groups["unifi_clients"].hosts]
     loaded = yaml.safe_load(fixture.read_text(encoding="utf-8"))
@@ -709,7 +709,7 @@ def test_parse_with_mocked_controller(tmp_path: Path) -> None:
                 plugin.parse(plugin.inventory, loader, str(inventory_file), cache=False)
 
     assert "laptop" in plugin.inventory.hosts
-    assert plugin.inventory.get_host("laptop").get_vars()["ansible_host"] == "192.168.1.20"
+    assert plugin.inventory.hosts["laptop"].get_vars()["ansible_host"] == "192.168.1.20"
     assert "unifi_wired_clients" in plugin.inventory.groups
 
 
@@ -1052,7 +1052,7 @@ def test_build_device_host_omits_poe_powered_without_active_ports() -> None:
 
 def test_template_option_resolves_totp_secret() -> None:
     plugin = InventoryModule()
-    plugin.templar = SimpleNamespace(
+    plugin.templar = SimpleNamespace(  # ty: ignore[invalid-assignment]  # stands in for Templar
         is_template=lambda value: "{{" in value,
         template=lambda value: "totp-seed" if "totp" in value else value,
     )
