@@ -1,5 +1,26 @@
 # Changelog
 
+## Unreleased
+
+**Inventory:**
+
+- Support Python 3.13. Python 3.14 was required only because three `except` clauses were written without parentheses, which Python 3.13 cannot parse. The floor is now Python 3.13, the same as aiounifi's.
+
+**Documentation:**
+
+- State that Ansible Core releases older than 2.21.5, including 2.20, are not tested and not supported.
+
+**Maintenance:**
+
+- Test three combinations in CI instead of two: the declared minimums on Python 3.13, and the newest releases on Python 3.14 and 3.15. Python 3.15 was not tested before.
+- Install the declared floor of `community.library_inventory_filtering_v1` in CI's minimum run. Both runs used to install the newest release, so the floor in `galaxy.yml` was never tested.
+- Refuse to release a tag whose commit is not on `main`.
+- Create the GitHub release before publishing to Galaxy, with `gh` instead of a third-party action. If the Galaxy step fails, the job can be re-run; in the old order a failed GitHub step left a Galaxy version that every re-run refused as already published.
+- Run the ty type check in the release workflow, as CI does.
+- Pin ruff exactly, as ty already is, so every CI run lints with the same version. Bring the pre-commit hook to that version and let Dependabot keep it there.
+- Stop leaving the workflow token in the checkout's git configuration (`persist-credentials: false`).
+- Remove Python 2 compatibility lines from the plugin and use built-in generic types (`dict`, `list`, `tuple`) in its type hints.
+
 ## 1.5.2 (2026-12-12)
 
 **Inventory:**

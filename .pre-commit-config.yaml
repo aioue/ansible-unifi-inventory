@@ -1,6 +1,7 @@
 repos:
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.16.10
+    # The ruff that requirements-dev.txt pins and CI runs. Dependabot bumps both.
+    rev: v0.17.7
     hooks:
       - id: ruff-check
         args: [--fix]
