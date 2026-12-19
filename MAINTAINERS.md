@@ -14,7 +14,7 @@ Triage issues and review pull requests as availability permits. Run the checks i
 3. Create and push an annotated tag: `git tag -a vX.Y.Z -m "vX.Y.Z"`, then `git push origin vX.Y.Z`.
 4. Check the [Release workflow](.github/workflows/release.yml), [Galaxy version](https://galaxy.ansible.com/ui/repo/published/aioue/network/), and GitHub release assets.
 
-The workflow validates tag/version/release notes before publication, runs tests and sanity, and builds the archive once. It checks and tests that archive, publishes it to Galaxy, and attaches it with `SHA256SUMS` to the GitHub release.
+The workflow validates tag/version/release notes before publication and refuses a tag whose commit is not on `main`. It runs tests and sanity, and builds the archive once. It checks and tests that archive, attaches it with `SHA256SUMS` to the GitHub release, and then publishes it to Galaxy. The GitHub release comes first because it can be replaced: if the Galaxy step fails, re-run the job. If the release should not stand, delete it by hand.
 
 ## Galaxy access
 

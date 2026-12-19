@@ -58,6 +58,22 @@ updates:
     commit-message:
       prefix: chore
       include: scope
+  # The ruff hook in .pre-commit-config.yaml, which had fallen behind the ruff
+  # CI runs. This ecosystem takes default-days only.
+  - package-ecosystem: pre-commit
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "09:00"
+      timezone: Europe/London
+    open-pull-requests-limit: 5
+    cooldown:
+      default-days: 7
+    labels: [dependencies, python]
+    commit-message:
+      prefix: chore
+      include: scope
   - package-ecosystem: pip
     directory: /tests/unit
     schedule:

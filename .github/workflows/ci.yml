@@ -26,14 +26,28 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        dependencies: [minimum, latest]
+        # The declared floors on the oldest supported Python, the newest
+        # releases on the newer ones. A list, not a product: ansible-core 2.21,
+        # the floor, does not run on Python 3.15.
+        include:
+          - dependencies: minimum
+            python: "3.13"
+          - dependencies: latest
+            python: "3.14"
+          - dependencies: latest
+            python: "3.15"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          # No later step pushes or fetches, so the token need not stay in .git/config.
+          persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
-          python-version: "3.14"
+          python-version: ${{ matrix.python }}
       - name: Install declared dependencies
-        run: bash .github/scripts/install-ci-dependencies.sh "${{ matrix.dependencies }}"
+        env:
+          DEPENDENCIES: ${{ matrix.dependencies }}
+        run: bash .github/scripts/install-ci-dependencies.sh "$DEPENDENCIES"
       - name: Ruff lint and format
         run: |
           ruff check .
@@ -42,7 +56,7 @@ jobs:
         run: pytest tests/unit tests/integration -q
       # After the tests: their conftest links this checkout into
       # tests/_ansible_collections, where ty resolves the collection's imports.
-      # Both legs, so the plugin type-checks against the floors and the newest.
+      # Every leg, so the plugin type-checks against the floors and the newest.
       - name: ty type check
         run: ty check --python "$(command -v python)"
       - name: Build and test installed collection
@@ -58,8 +72,9 @@ jobs:
         working-directory: ${{ env.SANITY_TREE }}/ansible_collections/aioue/network
         env:
           ANSIBLE_COLLECTIONS_PATH: ${{ env.SANITY_TREE }}
-        run: ansible-test sanity --local --python 3.14 --color no
-  # Keep the existing branch-protection check name while testing both resolutions.
+          PYTHON_VERSION: ${{ matrix.python }}
+        run: ansible-test sanity --local --python "$PYTHON_VERSION" --color no
+  # Keep the existing branch-protection check name while testing every leg.
   test:
     needs: checks
     if: always()

@@ -21,11 +21,14 @@ jobs:
     needs: live
     runs-on: ubuntu-latest
     permissions:
-      contents: write # Creates the GitHub release and attaches the tested archive.
+      contents: write # gh creates the GitHub release and attaches the tested archive.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          # Every branch and tag: the checks below read origin/main and the previous tag.
           fetch-depth: 0
+          # The release step passes its own token; nothing fetches or pushes with git.
+          persist-credentials: false
       - name: Validate version and release notes before publication
         env:
           RELEASE_TAG: ${{ github.ref_name }}
@@ -40,6 +43,16 @@ jobs:
             echo "::error::galaxy.yml version ($actual) does not match tag $RELEASE_TAG"
             exit 1
           fi
+          # A tag on a commit that never reached main would publish code that no
+          # pull request check ran on.
+          if ! git rev-parse --verify --quiet origin/main > /dev/null; then
+            echo "::error::origin/main was not fetched, so the tag cannot be checked against it"
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor HEAD origin/main; then
+            echo "::error::$RELEASE_TAG is not on main; merge the release commit first"
+            exit 1
+          fi
           bash .github/scripts/extract-changelog.sh "$version" > "$RUNNER_TEMP/release-notes.md"
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
@@ -52,6 +65,10 @@ jobs:
           ruff format --check .
       - name: Run source tests
         run: pytest tests/unit tests/integration -q
+      # After the tests, as in ci.yml: their conftest links this checkout into
+      # tests/_ansible_collections, where ty resolves the collection's imports.
+      - name: ty type check
+        run: ty check --python "$(command -v python)"
       - name: Prepare collection tree for ansible-test
         run: |
           bash .github/scripts/prepare-collection-tree.sh
@@ -67,17 +84,27 @@ jobs:
           ansible-galaxy collection build --output-path dist/
           bash .github/scripts/test-artifact.sh dist/*.tar.gz
           cd dist
-          sha256sum *.tar.gz > SHA256SUMS
+          sha256sum -- *.tar.gz > SHA256SUMS
+      # GitHub before Galaxy: a GitHub release can be replaced or deleted, a
+      # Galaxy version cannot. If the Galaxy step fails, re-running this job
+      # replaces the release's files with the archive this run built and
+      # publishes that same archive. In the old order a failed GitHub step left
+      # a Galaxy version that every re-run then refused as already published.
+      # gh rather than an action: it is on the runner, so the job that holds the
+      # Galaxy token and a write token runs no third-party release code. A file
+      # pattern that matches nothing stays literal and fails the step.
+      - name: Create or update the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          if gh release view "$RELEASE_TAG" > /dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" dist/*.tar.gz dist/SHA256SUMS --clobber
+          else
+            gh release create "$RELEASE_TAG" dist/*.tar.gz dist/SHA256SUMS \
+              --verify-tag --title "$RELEASE_TAG" --notes-file "$RUNNER_TEMP/release-notes.md"
+          fi
       - name: Publish tested archive to Ansible Galaxy
         env:
           GALAXY_API_TOKEN: ${{ secrets.GALAXY_API_TOKEN }}
         run: ansible-galaxy collection publish dist/*.tar.gz --token "$GALAXY_API_TOKEN"
-      - name: Create GitHub Release
-        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3
-        with:
-          files: |
-            dist/*.tar.gz
-            dist/SHA256SUMS
-          body_path: ${{ runner.temp }}/release-notes.md
-          generate_release_notes: false
-          fail_on_unmatched_files: true

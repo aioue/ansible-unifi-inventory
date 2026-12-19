@@ -11,10 +11,6 @@ and provides them as Ansible inventory.
 This plugin can be used in YAML inventory files with the 'plugin: aioue.network.unifi' directive.
 """
 
-from __future__ import absolute_import, division, print_function
-
-__metaclass__ = type
-
 DOCUMENTATION = r"""
     name: unifi
     short_description: UniFi dynamic inventory plugin
@@ -22,7 +18,7 @@ DOCUMENTATION = r"""
         - Tom Paine (@aioue)
         - Lenny Shirley (@lennysh)
     requirements:
-        - Python >= 3.14
+        - Python >= 3.13
         - aiounifi >= 97 (Python library)
         - aiohttp >= 3.14.5 (Python library)
         - pyotp >= 2.10.0 (Python library; required for O(totp_secret))
@@ -283,7 +279,8 @@ import os
 import re
 import ssl
 import time
-from typing import Any, Dict, Iterable, List, Tuple, cast
+from collections.abc import Iterable
+from typing import Any, cast
 from urllib.parse import urlsplit, urlunsplit
 
 from ansible.errors import AnsibleError, AnsibleParserError
@@ -541,10 +538,10 @@ def _login_rate_limit_message(error: Exception) -> str | None:
     return None
 
 
-def _build_poe_ports(device: Any) -> List[Dict[str, Any]]:
+def _build_poe_ports(device: Any) -> list[dict[str, Any]]:
     """Summarize PoE-capable switch ports from a UniFi device."""
     port_table = getattr(device, "port_table", None) or []
-    ports: List[Dict[str, Any]] = []
+    ports: list[dict[str, Any]] = []
 
     for port in port_table:
         if not isinstance(port, dict):
@@ -568,7 +565,7 @@ def _build_poe_ports(device: Any) -> List[Dict[str, Any]]:
     return _inventory_value(ports)
 
 
-def _summarize_uplink(uplink: Any) -> Dict[str, Any]:
+def _summarize_uplink(uplink: Any) -> dict[str, Any]:
     """Return a compact uplink summary without rx/tx counter noise."""
     if not isinstance(uplink, dict):
         return _inventory_value(uplink)
@@ -594,10 +591,10 @@ def _summarize_uplink(uplink: Any) -> Dict[str, Any]:
     return _inventory_value(summary)
 
 
-def _build_outlets(device: Any) -> List[Dict[str, Any]]:
+def _build_outlets(device: Any) -> list[dict[str, Any]]:
     """Summarize PDU/outlet state from a UniFi device."""
     outlet_table = getattr(device, "outlet_table", None) or []
-    outlets: List[Dict[str, Any]] = []
+    outlets: list[dict[str, Any]] = []
 
     for outlet in outlet_table:
         if not isinstance(outlet, dict):
@@ -615,13 +612,13 @@ def _build_outlets(device: Any) -> List[Dict[str, Any]]:
     return _inventory_value(outlets)
 
 
-def _uplink_names(devices: Iterable[Tuple[Any, Any]]) -> Dict[str, str]:
+def _uplink_names(devices: Iterable[tuple[Any, Any]]) -> dict[str, str]:
     """Map lowercased device MACs to controller names for client uplink lookup.
 
     Unnamed and malformed rows are skipped. A MAC listed twice with different
     names is dropped rather than guessed.
     """
-    names: Dict[str, str] = {}
+    names: dict[str, str] = {}
     ambiguous: set[str] = set()
     for mac, name in devices:
         if not isinstance(mac, str) or not isinstance(name, str) or not name.strip():
@@ -635,7 +632,7 @@ def _uplink_names(devices: Iterable[Tuple[Any, Any]]) -> Dict[str, str]:
     return names
 
 
-def _set_optional_hostvar(hostvars: Dict[str, Any], key: str, value: Any) -> None:
+def _set_optional_hostvar(hostvars: dict[str, Any], key: str, value: Any) -> None:
     """Set a host variable when the source value is present."""
     if value is None:
         return
@@ -708,7 +705,7 @@ def _in_chain(error: BaseException, kinds: tuple) -> bool:
     return False
 
 
-def _iter_handler_items(handler: Any) -> Iterable[Tuple[str, Any]]:
+def _iter_handler_items(handler: Any) -> Iterable[tuple[str, Any]]:
     """Iterate (id, item) pairs from an aiounifi handler's public items() view."""
     items_fn = getattr(handler, "items", None)
     if callable(items_fn):
@@ -716,7 +713,7 @@ def _iter_handler_items(handler: Any) -> Iterable[Tuple[str, Any]]:
     raise AnsibleError("Installed aiounifi handler has no supported item iterator")
 
 
-def _remember_group(groups: List[str], sources: Dict[str, List[str]], group: str, label: Any) -> None:
+def _remember_group(groups: list[str], sources: dict[str, list[str]], group: str, label: Any) -> None:
     """Record a sanitized group and the controller name that produced it."""
     groups.append(group)
     if label is None:
@@ -883,7 +880,7 @@ class InventoryModule(BaseInventoryPlugin, Constructable, Cacheable):
             if port == 0:
                 raise ValueError
             self.url = urlunsplit(("https", parsed.netloc.lower(), "", "", ""))
-        except ValueError, TypeError:
+        except (ValueError, TypeError):
             raise AnsibleError(
                 "url must be an HTTPS controller origin, with optional port and no credentials or path"
             ) from None
@@ -908,7 +905,7 @@ class InventoryModule(BaseInventoryPlugin, Constructable, Cacheable):
         """
         return asyncio.run(coro)
 
-    def _resolve_client_hostname(self, mac: str, client: Any, mode: str) -> Tuple[str, str | None]:
+    def _resolve_client_hostname(self, mac: str, client: Any, mode: str) -> tuple[str, str | None]:
         """Return inventory hostname and optional original UniFi name."""
         # A blank name ("   ") is truthy, so an `or` chain would stop on it and discard the
         # DHCP hostname behind it. Take the first name that is a non-blank string.
@@ -937,7 +934,7 @@ class InventoryModule(BaseInventoryPlugin, Constructable, Cacheable):
 
         return _hostname_from_friendly_name(friendly, mac), friendly
 
-    def _resolve_device_hostname(self, mac: str, device: Any, mode: str) -> Tuple[str, str | None]:
+    def _resolve_device_hostname(self, mac: str, device: Any, mode: str) -> tuple[str, str | None]:
         """Return inventory hostname and optional original UniFi name."""
         name = getattr(device, "name", None)
         if not isinstance(name, str) or not name.strip():
@@ -959,11 +956,11 @@ class InventoryModule(BaseInventoryPlugin, Constructable, Cacheable):
         self,
         mac: str,
         client: Any,
-        vlan_names: Dict[int, str],
+        vlan_names: dict[int, str],
         current_time: float,
         last_seen_threshold: float,
-        uplink_names: Dict[str, str] | None = None,
-    ) -> Dict[str, Any] | None:
+        uplink_names: dict[str, str] | None = None,
+    ) -> dict[str, Any] | None:
         """Build a host dict for a UniFi client, or None if it should be skipped."""
         uplink_names = uplink_names or {}
         raw = getattr(client, "raw", None) or {}
@@ -1028,7 +1025,7 @@ class InventoryModule(BaseInventoryPlugin, Constructable, Cacheable):
             raise ValueError("is_wired is missing")
         if not isinstance(is_wired, bool):
             raise ValueError("is_wired must be a boolean")
-        hostvars: Dict[str, Any] = {
+        hostvars: dict[str, Any] = {
             "ansible_host": ansible_host,
             "mac": mac,
             "is_wired": is_wired,
@@ -1124,7 +1121,7 @@ class InventoryModule(BaseInventoryPlugin, Constructable, Cacheable):
             _set_optional_hostvar(hostvars, "powersave_enabled", _reported_attribute(client, "powersave_enabled"))
 
         groups = ["unifi_clients"]
-        group_sources: Dict[str, List[str]] = {}
+        group_sources: dict[str, list[str]] = {}
         if is_wired:
             groups.append("unifi_wired_clients")
             switch_name = hostvars.get("switch_name")
@@ -1155,7 +1152,7 @@ class InventoryModule(BaseInventoryPlugin, Constructable, Cacheable):
             "group_sources": group_sources,
         }
 
-    def _build_device_host(self, mac: str, device: Any) -> Dict[str, Any] | None:
+    def _build_device_host(self, mac: str, device: Any) -> dict[str, Any] | None:
         """Build a host dict for a UniFi device, or None if it should be skipped."""
         value = getattr(device, "ip", None)
         # A gateway reports its WAN address in ip and its LAN address in lan_ip.
@@ -1167,7 +1164,7 @@ class InventoryModule(BaseInventoryPlugin, Constructable, Cacheable):
         if isinstance(lan_ip, str) and lan_ip:
             try:
                 value = _usable_address(lan_ip, ipaddress.ip_address(lan_ip).version) or value
-            except TypeError, ValueError:
+            except (TypeError, ValueError):
                 pass
         ip = _usable_address(value, ipaddress.ip_address(value).version) if value else None
         if not ip:
@@ -1240,7 +1237,7 @@ class InventoryModule(BaseInventoryPlugin, Constructable, Cacheable):
             hostvars["unifi_name"] = unifi_name
 
         groups = ["unifi_devices"]
-        group_sources: Dict[str, List[str]] = {}
+        group_sources: dict[str, list[str]] = {}
         _remember_group(groups, group_sources, sanitize_group_name(f"unifi_{dev_type}"), dev_type)
 
         state = hostvars.get("state")
@@ -1263,7 +1260,7 @@ class InventoryModule(BaseInventoryPlugin, Constructable, Cacheable):
             "group_sources": group_sources,
         }
 
-    def _host_identity(self, hostvars: Dict[str, Any]) -> Tuple[str, str, str]:
+    def _host_identity(self, hostvars: dict[str, Any]) -> tuple[str, str, str]:
         """MAC identity is local to a controller and site, not a friendly name."""
         return (
             hostvars.get("unifi_controller", getattr(self, "url", "")),
@@ -1271,7 +1268,7 @@ class InventoryModule(BaseInventoryPlugin, Constructable, Cacheable):
             re.sub(r"[^a-z0-9]", "", str(hostvars.get("mac", "")).lower()),
         )
 
-    def _existing_host_matches(self, hostname: str, hostvars: Dict[str, Any]) -> bool:
+    def _existing_host_matches(self, hostname: str, hostvars: dict[str, Any]) -> bool:
         """Allow static host variables to enrich the same discovered machine."""
         existing = self.inventory.get_host(hostname)
         if existing is None:
@@ -1283,7 +1280,7 @@ class InventoryModule(BaseInventoryPlugin, Constructable, Cacheable):
             return self._host_identity(previous)[1:] == self._host_identity(hostvars)[1:]
         return not previous.get("ansible_host") or previous["ansible_host"] == hostvars.get("ansible_host")
 
-    def _prefer_device_record(self, existing: Dict[str, Any], new: Dict[str, Any]) -> Dict[str, Any] | None:
+    def _prefer_device_record(self, existing: dict[str, Any], new: dict[str, Any]) -> dict[str, Any] | None:
         """Keep the infrastructure device when the same MAC is also a station row.
 
         Wireless-uplinked access points appear in both /stat/sta and /stat/device.
@@ -1302,9 +1299,9 @@ class InventoryModule(BaseInventoryPlugin, Constructable, Cacheable):
             return existing
         return None
 
-    def _warn_collapsed_groups(self, hosts: List[Dict[str, Any]]) -> None:
+    def _warn_collapsed_groups(self, hosts: list[dict[str, Any]]) -> None:
         """Warn once when different controller names sanitize to one group."""
-        sources: Dict[str, List[str]] = {}
+        sources: dict[str, list[str]] = {}
         for host in hosts:
             for group, labels in host.get("group_sources", {}).items():
                 bucket = sources.setdefault(group, [])
@@ -1316,9 +1313,9 @@ class InventoryModule(BaseInventoryPlugin, Constructable, Cacheable):
                 rendered = ", ".join(repr(label) for label in sorted(labels))
                 self.display.warning(f"UniFi group name collision for {group!r} from {rendered}")
 
-    def _assign_hostnames(self, hosts: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    def _assign_hostnames(self, hosts: list[dict[str, Any]]) -> list[dict[str, Any]]:
         """Resolve every collision before mutating inventory to avoid partial merges."""
-        identities: Dict[Tuple[str, str, str], Dict[str, Any]] = {}
+        identities: dict[tuple[str, str, str], dict[str, Any]] = {}
         unique_hosts = []
         for host in hosts:
             identity = self._host_identity(host["hostvars"])
@@ -1336,14 +1333,14 @@ class InventoryModule(BaseInventoryPlugin, Constructable, Cacheable):
                 identities[identity] = host
             unique_hosts.append(host)
 
-        counts: Dict[str, int] = {}
+        counts: dict[str, int] = {}
         for host in unique_hosts:
             counts[host["hostname"]] = counts.get(host["hostname"], 0) + 1
         groups = set(self.inventory.groups)
         groups.update(group for host in unique_hosts for group in host.get("groups", []))
         reserved = set(counts) | set(self.inventory.hosts) | groups
 
-        def available(name: str, hostvars: Dict[str, Any]) -> bool:
+        def available(name: str, hostvars: dict[str, Any]) -> bool:
             return name not in reserved or (
                 name not in counts
                 and name not in groups
@@ -1352,7 +1349,7 @@ class InventoryModule(BaseInventoryPlugin, Constructable, Cacheable):
             )
 
         assigned = []
-        collision_counts: Dict[str, int] = {}
+        collision_counts: dict[str, int] = {}
         for host in sorted(unique_hosts, key=lambda item: (item["hostname"], self._host_identity(item["hostvars"]))):
             hostname = host["hostname"]
             collision = (
@@ -1386,7 +1383,7 @@ class InventoryModule(BaseInventoryPlugin, Constructable, Cacheable):
             self.display.warning(f"UniFi hostname collision for {name!r}; disambiguated {count} {suffix}")
         return assigned
 
-    def _populate_inventory(self, hosts: List[Dict[str, Any]]) -> None:
+    def _populate_inventory(self, hosts: list[dict[str, Any]]) -> None:
         """Populate Ansible inventory from fetched host dicts."""
         strict = self.get_option("strict")
         filters = parse_filters(self.get_option("filters"))
@@ -1476,9 +1473,9 @@ class InventoryModule(BaseInventoryPlugin, Constructable, Cacheable):
         if host is not None:
             hosts.append(host)
 
-    def _vlan_names_from_response(self, networks_response: Any) -> Dict[int, str]:
+    def _vlan_names_from_response(self, networks_response: Any) -> dict[int, str]:
         """Map VLAN ids to names, skipping a bad row instead of dropping the rest."""
-        vlan_names: Dict[int, str] = {}
+        vlan_names: dict[int, str] = {}
         data = networks_response.get("data") if isinstance(networks_response, dict) else None
         if not isinstance(data, list):
             self.display.warning("Unable to fetch VLAN names (invalid response); VLAN IDs are still available")
@@ -1494,11 +1491,11 @@ class InventoryModule(BaseInventoryPlugin, Constructable, Cacheable):
                 continue
             try:
                 vlan_names[int(vlan_id)] = name
-            except TypeError, ValueError:
+            except (TypeError, ValueError):
                 self.display.warning(f"Skipping UniFi network {name!r} with VLAN id {vlan_id!r}")
         return vlan_names
 
-    async def _fetch_uplink_names(self, controller) -> Dict[str, str]:
+    async def _fetch_uplink_names(self, controller) -> dict[str, str]:
         """Read device names for client uplinks without adding devices as hosts.
 
         The names are optional enrichment, like VLAN names: a failed or malformed
@@ -1625,11 +1622,11 @@ class InventoryModule(BaseInventoryPlugin, Constructable, Cacheable):
             f"Sites this credential can read: {shown}"
         )
 
-    async def _fetch_from_controller(self) -> List[Dict[str, Any]]:
+    async def _fetch_from_controller(self) -> list[dict[str, Any]]:
         """Fetch inventory from a UniFi OS controller."""
         from yarl import URL
 
-        hosts: List[Dict[str, Any]] = []
+        hosts: list[dict[str, Any]] = []
         fetch_clients = not self.get_option("exclude_clients")
         fetch_devices = self.get_option("include_devices") and not self.get_option("exclude_devices")
         if not fetch_clients and not fetch_devices:
@@ -1696,7 +1693,7 @@ class InventoryModule(BaseInventoryPlugin, Constructable, Cacheable):
             if fetch_devices:
                 await self._fetch_handler_records(controller, controller.devices)
 
-            uplink_names: Dict[str, str] = {}
+            uplink_names: dict[str, str] = {}
             if resolve_uplinks:
                 if fetch_devices:
                     uplink_names = _uplink_names(
@@ -1705,7 +1702,7 @@ class InventoryModule(BaseInventoryPlugin, Constructable, Cacheable):
                 else:
                     uplink_names = await self._fetch_uplink_names(controller)
 
-            vlan_names: Dict[int, str] = {}
+            vlan_names: dict[int, str] = {}
             if fetch_clients:
                 try:
                     networks_response = await self._read_with_retry(
