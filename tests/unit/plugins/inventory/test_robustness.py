@@ -26,9 +26,10 @@ MODULE = "ansible_collections.aioue.network.plugins.inventory.unifi"
 def plugin():
     inventory = InventoryModule()
     options = {"hostname": "name", "site": "default", "strict_records": True, "allow_historical_addresses": True}
-    inventory.get_option = options.get
+    inventory.get_option = lambda option, hostvars=None: options.get(option)
     inventory.display = MagicMock()
-    inventory.options = options
+    # The tests change options through this handle.
+    inventory.options = options  # ty: ignore[missing-attribute]
     return inventory
 
 
@@ -183,7 +184,8 @@ def test_transient_reads_recover_and_have_bounded_retries(plugin, failure):
     [
         LoginRequired(),
         Forbidden(),
-        request_error(aiohttp.ClientSSLError(None, OSError("certificate"))),
+        # No connection key: the plugin never reads it.
+        request_error(aiohttp.ClientSSLError(None, OSError("certificate"))),  # ty: ignore[invalid-argument-type]
         RequestError("invalid response"),
     ],
 )
@@ -430,7 +432,7 @@ def test_session_does_not_follow_login_redirect():
         await runner.setup()
         site = web.TCPSite(runner, "127.0.0.1", 0)
         await site.start()
-        port = site._server.sockets[0].getsockname()[1]
+        port = runner.addresses[0][1]
         try:
             async with OriginLockedClientSession() as session:
                 # aiounifi calls session.request, not session.post. post() is the

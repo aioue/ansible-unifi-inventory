@@ -40,6 +40,11 @@ jobs:
           ruff format --check .
       - name: Run source tests
         run: pytest tests/unit tests/integration -q
+      # After the tests: their conftest links this checkout into
+      # tests/_ansible_collections, where ty resolves the collection's imports.
+      # Both legs, so the plugin type-checks against the floors and the newest.
+      - name: ty type check
+        run: ty check --python "$(command -v python)"
       - name: Build and test installed collection
         run: |
           mkdir -p dist

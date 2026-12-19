@@ -202,7 +202,7 @@ def key_plugin(**changes):
         "hostname": "name",
         "strict_records": True,
     }
-    plugin.get_option = options.get
+    plugin.get_option = lambda option, hostvars=None: options.get(option)
     return plugin
 
 

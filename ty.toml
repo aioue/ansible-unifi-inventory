@@ -1,0 +1,21 @@
+# ty type checker, run in CI (ci.yml) as `ty check`; the version is pinned in
+# requirements-dev.txt.
+
+[environment]
+# The Python the collection needs (README.md, ruff.toml).
+python-version = "3.14"
+# Where `ansible_collections.aioue.network` and the filter collection resolve,
+# as in the tests: tests/unit/conftest.py links this checkout in there and
+# install-ci-dependencies.sh installs community.library_inventory_filtering_v1.
+extra-paths = [
+    "tests/_ansible_collections",
+    # tests/live/conftest.py imports the stack's client.py as `client`.
+    "tests/live/stack",
+]
+
+[src]
+exclude = [
+    # The live stack's scripts run on Python 3.9 and up (ruff.toml), which ty
+    # cannot check. Ruff still checks their syntax at that version.
+    "tests/live/stack",
+]

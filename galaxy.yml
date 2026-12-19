@@ -81,6 +81,7 @@ build_ignore:
   - .pre-commit-config.yaml
   - requirements-dev.txt
   - ruff.toml
+  - ty.toml
   - .ruff_cache
   - pytest.ini
   - skills

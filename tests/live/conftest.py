@@ -24,6 +24,7 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any
 
 import ansible._internal
 import pytest
@@ -42,6 +43,7 @@ from client import Console  # noqa: E402
 # collection (or selects an installed build). The live job runs only this
 # directory, so it loads that setup itself rather than copying it.
 _collection_setup = importlib.util.spec_from_file_location("unit_conftest", ROOT / "tests/unit/conftest.py")
+assert _collection_setup is not None and _collection_setup.loader is not None
 _collection_setup.loader.exec_module(importlib.util.module_from_spec(_collection_setup))
 
 KEYS = (
@@ -67,7 +69,7 @@ def _settings() -> dict[str, str]:
     return settings
 
 
-def _probe(settings: dict[str, str]) -> dict[str, str]:
+def _probe(settings: dict[str, str]) -> dict[str, Any]:
     """Log in once, and read the versions and a session token."""
     console = Console(settings["UNIFI_LIVE_URL"])
     status, body = console.login(settings["UNIFI_LIVE_USERNAME"], settings["UNIFI_LIVE_PASSWORD"])
@@ -88,7 +90,8 @@ def _probe(settings: dict[str, str]) -> dict[str, str]:
 
 def pytest_configure(config):
     settings = _settings()
-    config.unifi_live = {"settings": settings, "skip": None, "probe": {}}
+    live: dict[str, Any] = {"settings": settings, "skip": None, "probe": {}}
+    config.unifi_live = live
     if not {"UNIFI_LIVE_URL", "UNIFI_LIVE_USERNAME", "UNIFI_LIVE_PASSWORD"} <= settings.keys():
         config.unifi_live["skip"] = "no live stack: run tests/live/stack/stack.sh up"
         return

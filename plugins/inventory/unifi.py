@@ -283,10 +283,11 @@ import os
 import re
 import ssl
 import time
-from typing import Any, Dict, Iterable, List, Tuple
+from typing import Any, Dict, Iterable, List, Tuple, cast
 from urllib.parse import urlsplit, urlunsplit
 
 from ansible.errors import AnsibleError, AnsibleParserError
+from ansible.inventory.data import InventoryData
 from ansible.plugins.inventory import BaseInventoryPlugin, Cacheable, Constructable
 from ansible_collections.community.library_inventory_filtering_v1.plugins.plugin_utils.inventory_filter import (
     filter_host,
@@ -733,6 +734,9 @@ class InventoryModule(BaseInventoryPlugin, Constructable, Cacheable):
 
     # Set by parse(); the default keeps an instance built without parse() well formed.
     api_key = ""
+    # BaseInventoryPlugin starts it as None and parse() sets it before anything
+    # reads it. Typed as set, so each use need not check for None.
+    inventory: InventoryData  # ty: ignore[incompatible-mutable-override]
 
     def verify_file(self, path):
         """Verify that the inventory file is valid for this plugin."""
@@ -764,7 +768,7 @@ class InventoryModule(BaseInventoryPlugin, Constructable, Cacheable):
 
         # Apply Jinja2 templating to connection options so vault lookups in
         # inventory files (e.g. secrets.yml) resolve before authentication.
-        self.url = self._template_option("url")
+        self.url = self._template_option("url") or ""
         self._reject_api_key_with_other_credentials()
         self.api_key = self._template_option("api_key") or ""
         # With api_key set, the check above guarantees the other credentials are empty.
@@ -1024,7 +1028,7 @@ class InventoryModule(BaseInventoryPlugin, Constructable, Cacheable):
             raise ValueError("is_wired is missing")
         if not isinstance(is_wired, bool):
             raise ValueError("is_wired must be a boolean")
-        hostvars = {
+        hostvars: Dict[str, Any] = {
             "ansible_host": ansible_host,
             "mac": mac,
             "is_wired": is_wired,
@@ -1645,12 +1649,15 @@ class InventoryModule(BaseInventoryPlugin, Constructable, Cacheable):
         )
         try:
             parsed = urlsplit(self.url)
-            host = parsed.hostname
+            # _validate_options refused a url without a host.
+            host = parsed.hostname or ""
             # aiounifi builds its HTTPS URL from host/port, including IPv6 brackets.
             if ":" in host:
                 host = f"[{host}]"
             config = Configuration(
-                session=session,
+                # A proxy with ClientSession's interface, not a subclass: aiohttp
+                # discourages subclassing ClientSession.
+                session=cast(aiohttp.ClientSession, session),
                 host=host,
                 port=parsed.port or 443,
                 username=self.username,

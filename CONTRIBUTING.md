@@ -20,6 +20,7 @@ The dependency installer uses `requirements-dev.txt` and installs the collection
 ruff check .
 ruff format --check .
 pytest tests/unit tests/integration -q
+ty check  # after pytest, which links the checkout into tests/_ansible_collections
 mkdir -p dist
 ansible-galaxy collection build --output-path dist/
 bash .github/scripts/test-artifact.sh dist/aioue-network-*.tar.gz
@@ -33,7 +34,7 @@ Use a fresh output directory for each build. The artifact script checks package 
 
 The sanity helper creates a fresh temporary child directory. `SANITY_ROOT`, if supplied, selects its parent; it never deletes the supplied directory. Temporary test trees remain available for inspection.
 
-CI runs Ruff, source and installed-artifact tests, and Ansible sanity with minimum and latest dependency resolutions. Add tests for changed behaviour, update the plugin's `DOCUMENTATION` block for options, and record user-visible changes in `CHANGELOG.md`.
+CI runs Ruff, source and installed-artifact tests, the ty type check (settings in `ty.toml`), and Ansible sanity with minimum and latest dependency resolutions. Add tests for changed behaviour, update the plugin's `DOCUMENTATION` block for options, and record user-visible changes in `CHANGELOG.md`.
 
 Do not commit secrets, live inventory files, or `.env` files. Collection content uses GPL-3.0-or-later.
 
