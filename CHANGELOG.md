@@ -4,60 +4,61 @@
 
 **Inventory:**
 
-- Support Python 3.13. Python 3.14 was required only because three `except` clauses were written without parentheses, which Python 3.13 cannot parse. The floor is now Python 3.13, the same as aiounifi's.
+- Support Python 3.13. Earlier releases needed Python 3.14.
 
 **Documentation:**
 
-- State that Ansible Core releases older than 2.21.5, including 2.20, are not tested and not supported.
+- State that only Ansible Core 2.21.5 and newer is supported. Ansible Core 2.20 is not tested.
 
 **Maintenance:**
 
-- Test three combinations in CI instead of two: the declared minimums on Python 3.13, and the newest releases on Python 3.14 and 3.15. Python 3.15 was not tested before.
-- Install the declared floor of `community.library_inventory_filtering_v1` in CI's minimum run. Both runs used to install the newest release, so the floor in `galaxy.yml` was never tested.
-- Refuse to release a tag whose commit is not on `main`.
-- Create the GitHub release before publishing to Galaxy, with `gh` instead of a third-party action. If the Galaxy step fails, the job can be re-run; in the old order a failed GitHub step left a Galaxy version that every re-run refused as already published.
-- Run the ty type check in the release workflow, as CI does.
-- Pin ruff exactly, as ty already is, so every CI run lints with the same version. Bring the pre-commit hook to that version and let Dependabot keep it there.
-- Stop leaving the workflow token in the checkout's git configuration (`persist-credentials: false`).
-- Remove Python 2 compatibility lines from the plugin and use built-in generic types (`dict`, `list`, `tuple`) in its type hints.
+None of these change how the plugin behaves.
+
+- Test on Python 3.13, 3.14 and 3.15, and test the oldest supported version of every dependency.
+- Publish only tags that are on `main`.
+- Create the GitHub release before the upload to Galaxy, so a failed release can be run again.
+- Run the same checks in the release workflow as in CI, and stop using a third-party action to create the release.
+- Pin the lint tools to exact versions, and let Dependabot keep the pre-commit hook up to date.
+- Stop storing the GitHub token in workflow checkouts.
+- Remove Python 2 compatibility code from the plugin.
 
 ## 1.5.2 (2026-12-12)
 
 **Inventory:**
 
-- Name a client from its DHCP hostname when its UniFi name is blank. A name of only spaces was taken as a name and then discarded, so the host fell back to the manufacturer and MAC even when a `hostname`, `display_name`, `alias` or `friendly_name` was present. The first of those that is a non-blank string is now used.
-- Report a controller that answers 404 Not Found with a clear message. For example, `url` on an HTTPS port that is not the UniFi OS console ended with "UniFi API request failed (EndpointNotFound)". The error now reads "UniFi controller answered 404 Not Found: check that url points at the UniFi OS console (normally https://<host> on port 443), not another service or port".
-- Make `UNIFI_VALIDATE_CERTS` win over its alias `UNIFI_VERIFY_SSL` when both are set. Ansible gives the last-listed variable precedence and the alias was listed last.
+- Name a client from its DHCP hostname (or `display_name`, `alias` or `friendly_name`) when its UniFi name is blank or only spaces. Before, such a client was named from its manufacturer and MAC address.
+- Give a clear error when the controller answers 404 Not Found. This usually means `url` points at the wrong port or service, and the message now says so.
+- Use `UNIFI_VALIDATE_CERTS` when both it and `UNIFI_VERIFY_SSL` are set.
 
 **Documentation:**
 
-- Explain that `last_seen_minutes` filters only the clients the controller lists as currently connected, so raising it does not bring back clients that have disconnected.
-- Correct how hosts are named: the UniFi name, then the DHCP hostname, then `display_name`, `alias` and `friendly_name`, and only then the manufacturer and the last three MAC bytes (not four). `unifi_name` holds whichever name was used.
-- State that only names already in the inventory when the UniFi source is parsed are checked for collisions, so list the UniFi source after static sources.
-- Show `key: vlan | string` for a `keyed_groups` entry on `vlan`, which is an integer, and drop the `ssid` keyed group from the examples because it repeats the plugin's `ssid_` groups and fails under `strict: true` for wired clients.
-- Say that `api_timeout` applies to each request attempt and that transient failures are retried up to three attempts, so an unreachable controller with the default takes a little over 90 seconds.
-- Add Troubleshooting entries for the 403 login rejection, the login rate limit and the 404 message.
-- Note that the cache file is written with the cache plugin's default permissions, so `cache_connection` belongs in a private directory, and that a cached result is served without contacting the controller until `cache_timeout` expires.
-- Correct the example inventory file, which said API keys were unsupported.
+- Explain that `last_seen_minutes` only filters clients the controller lists as connected. Raising it does not bring back clients that have left.
+- Correct the order used to name hosts: UniFi name, DHCP hostname, `display_name`, `alias`, `friendly_name`, then the manufacturer and the last three bytes of the MAC address. `unifi_name` holds the name that was used.
+- Explain that name collisions are checked only against hosts already in the inventory, so the UniFi source should come after static sources.
+- Fix the `keyed_groups` examples. Use `key: vlan | string`, because `vlan` is a number. Drop the `ssid` example: it repeats the built-in `ssid_` groups and fails with `strict: true`.
+- Explain that `api_timeout` applies to each attempt and that a failed request is tried up to three times. With the defaults, an unreachable controller takes about 90 seconds to fail.
+- Add Troubleshooting entries for a rejected login (403), the login rate limit and the 404 error.
+- Advise keeping `cache_connection` in a private directory, because the cache file gets the cache plugin's default permissions. A cached result is used without asking the controller until `cache_timeout` expires.
+- Fix the example inventory file, which said API keys were not supported.
 
 ## 1.5.1 (2026-12-12)
 
 **Inventory:**
 
-- Report a `site` that does not exist as a missing site instead of bad credentials. UniFi answers a read of an unknown site with HTTP 401, which was reported as a rejected API key, expired token or failed login. When a read gets 401, the plugin now reads the site list once, and if `site` is not in it the error names `site` and lists the site names the credential can read. If that read fails or the site is listed, the original credential message is unchanged. A successful run makes no extra request.
+- Report a `site` that does not exist as a wrong site, not as bad credentials. UniFi answers a read of an unknown site with 401, which looked like a failed login. After a 401 the plugin now reads the site list once. If `site` is not in it, the error says so and lists the sites the credentials can read. A successful run makes no extra request.
 
 ## 1.5.0 (2026-12-12)
 
 **Inventory:**
 
-- Authenticate with a UniFi Network API key (`api_key` or `UNIFI_API_KEY`). The key is sent as the `X-API-KEY` header, so there is no login, session cookie or 2FA, and the key can be revoked in the console. The same hosts, groups and host variables are returned as with a password login. A rejected key is reported as "UniFi rejected the API key (401 Unauthorized)", and a key without access to the site as a 403 that names the key. `api_key` cannot be combined with `token`, `username`, `password` or `totp_secret`, including values from the environment; the error names the options, not their values. Tested on a UCG Max with UniFi Network 11.1.61, and by the live suite on UniFi OS Server 6.0.24 with Network 10.6.109.
-- Point a rejected `token` at the new `api_key` option in its error message.
-- Name the switch or access point each client is connected to. Wired clients get `switch_name` and join `switch_<name>`; wireless clients get `ap_name` and join `ap_<name>`. The name is the UniFi name of the device in `sw_mac` or `ap_mac`, and is left unset when no named device has that MAC. When devices are not fetched (`include_devices` off or `exclude_devices` on), this reads the device list once more per run, which adds no hosts; if that read fails, the run continues with a warning. Set `resolve_uplink_names: false` to skip it. A host already named `switch_<something>` or `ap_<something>` that matches a new group is renamed with a MAC suffix, as for other group names.
+- Log in with a UniFi Network API key (`api_key` or `UNIFI_API_KEY`). The key is sent in the `X-API-KEY` header, so there is no login, session cookie or 2FA, and the key can be revoked in the console. The hosts, groups and host variables are the same as with a password login. `api_key` cannot be combined with `token`, `username`, `password` or `totp_secret`. Tested on a UCG Max with UniFi Network 11.1.61.
+- Suggest `api_key` when a `token` is rejected.
+- Add the name of the switch or access point each client is connected to. Wired clients get `switch_name` and join `switch_<name>`. Wireless clients get `ap_name` and join `ap_<name>`. When devices are not fetched, this needs one extra request per run; set `resolve_uplink_names: false` to skip it. A host whose name matches one of the new groups gets a MAC suffix, as with other group names.
 
 **Maintenance:**
 
-- Pin the shared `bot-pr-merge` workflow to a commit instead of `main`, which CodeQL flagged (`actions/unpinned-tag`).
-- Add a live test suite (`tests/live/`) that runs the plugin against a real UniFi OS Server and Network application, with emulated devices and clients. `tests/live/stack/stack.sh up` starts it in a Lima VM. A weekly CI job, also run before each release, installs the newest UniFi OS Server and records its version and the Network application's in the job summary.
+- Pin the shared bot-merge workflow to a commit instead of `main`.
+- Add a live test suite that runs the plugin against a real UniFi OS Server. It runs weekly and before each release.
 
 ## 1.4.3 (2026-12-10)
 
