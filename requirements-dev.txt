@@ -4,6 +4,6 @@ ansible-core>=2.21.5
 # Exact: a new ruff or ty release can report new errors, and ruff can reformat
 # code, so every CI leg must run the same one. Dependabot bumps both; settings in
 # ruff.toml and ty.toml. .pre-commit-config.yaml pins the same ruff.
-ruff==0.17.7
+ruff==0.17.8
 ty==1.5.0
 cryptography>=51.0.1
