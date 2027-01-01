@@ -487,6 +487,21 @@ def test_password_with_totp(controller, inventory_cli):
     assert controller.logins == 2
 
 
+def test_rejected_totp_does_not_ask_for_a_secret_that_is_set(controller, inventory_cli):
+    controller.require_totp = True
+    wrong = "KRSXG5CTMVRXEZLUKRSXG5CTMVRXEZLU"
+    result, _hosts = inventory_cli(totp_secret=wrong)
+    assert result.returncode != 0
+    assert "UniFi rejected the 2FA code" in result.stderr
+    assert "2FA is required" not in result.stderr
+    assert wrong not in result.stderr
+    # The login, then one attempt with the code: never more.
+    assert controller.logins == 2
+    result, _hosts = inventory_cli()
+    assert result.returncode != 0
+    assert "2FA is required; configure totp_secret" in result.stderr
+
+
 def test_collision_fail_and_filters(controller, inventory_cli):
     result, _hosts = inventory_cli(hostname_collision="fail")
     assert result.returncode != 0
@@ -665,23 +680,21 @@ def test_read_unauthorized_does_not_reauthenticate(controller, inventory_cli):
     assert sum(path.endswith("/stat/sta") for _method, path, _cookie in controller.requests) == 1
 
 
-# The guarantee under test is that the run fails and writes no inventory. Which message
-# appears depends on the aiounifi version: aiounifi 99 raises ApplicationNotReady for a
-# non-JSON 200 body before the plugin validates it, while aiounifi 97 (the minimum floor)
-# returns the body and the plugin's own check fires. Both are accepted for "html".
+# The guarantee under test is that the run fails and writes no inventory. A starting
+# Network application answers 200 with a web page ("html").
 @pytest.mark.parametrize(
     ("mode", "expected"),
     [
-        ("missing_data", ("Invalid UniFi inventory response",)),
-        ("html", ("Invalid UniFi inventory response", "ApplicationNotReady")),
-        ("duplicate_mac", ("Conflicting UniFi records",)),
+        ("missing_data", "Invalid UniFi inventory response"),
+        ("html", "the Network application is probably still starting"),
+        ("duplicate_mac", "Conflicting UniFi records"),
     ],
 )
 def test_invalid_response_cannot_silently_empty_or_overwrite_inventory(controller, inventory_cli, mode, expected):
     controller.response_mode = mode
     result, _hosts = inventory_cli(strict_records=False)
     assert result.returncode != 0
-    assert any(message in result.stderr for message in expected)
+    assert expected in result.stderr
 
 
 def test_missing_mac_obeys_record_policy(controller, inventory_cli):

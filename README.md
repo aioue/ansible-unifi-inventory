@@ -13,11 +13,11 @@ Install the collection and its Python dependencies in the same environment that 
 ```bash
 python3 -m venv .venv   # Python 3.13 or newer
 source .venv/bin/activate
-python -m pip install 'ansible-core>=2.21.5' 'aiounifi>=97' 'aiohttp>=3.14.5' PyYAML pyotp
+python -m pip install 'ansible-core>=2.21.5' 'aiounifi>=105' 'aiohttp>=3.14.5' PyYAML pyotp
 ansible-galaxy collection install aioue.network
 ```
 
-Python 3.13 or newer is required. The current baseline is Ansible Core 2.21.5, aiounifi 97, and aiohttp 3.14.5. See [requirements.txt](requirements.txt) and [meta/runtime.yml](meta/runtime.yml). Older Ansible Core releases, including 2.20, are not tested and not supported.
+Python 3.13 or newer is required. The current baseline is Ansible Core 2.21.5, aiounifi 105, and aiohttp 3.14.5. See [requirements.txt](requirements.txt) and [meta/runtime.yml](meta/runtime.yml). Older Ansible Core releases, including 2.20, are not tested and not supported.
 
 CI tests these declared minimums on Python 3.13 and, daily, the newest releases of aiounifi and Ansible Core on Python 3.14 and 3.15. A newer aiounifi can still break the plugin before a fix is released.
 
@@ -208,6 +208,8 @@ Use separate inventory sources for different controllers or sites. Ensure connec
 - "UniFi controller answered 404 Not Found: check that url points at the UniFi OS console ...": `url` reaches a service that is not the UniFi OS console, for example an HTTPS port that answers 404. Use `https://<host>`, normally on port 443, not another service or port.
 - "UniFi rejected the API key (401 Unauthorized)": the key is wrong, expired or revoked, or it is not a Network API key from this console.
 - "UniFi site '...' was not found on this controller, or the account or API key cannot access it": `site` is wrong, or the credential cannot read that site. This applies to every auth method. The message lists the site names the credential can read; `site` takes the short name (for example `default`), not the display name.
+- "UniFi rejected the 2FA code": `totp_secret` is set, but the code made from it was refused. Use the Base32 shared secret for this account, not a 6-digit code, and check the clock on the machine that runs Ansible.
+- "UniFi answered with something other than JSON": the Network application is probably still starting, for example after an update. Try again in a few minutes. If it keeps happening, check `url`.
 - "UniFi API key is not authorized to read this site's inventory (403 Forbidden)": the account that created the key cannot read that site.
 - "password must be a string, but its template gave another type" (or another connection option): the value is a number in the file it comes from. Put quotes around it there; without them YAML reads `0123` as 83.
 - "api_key cannot be combined with ...": remove the other credentials, including `UNIFI_USERNAME`, `UNIFI_PASSWORD`, `UNIFI_TOKEN` and `UNIFI_TOTP_SECRET` in the environment.

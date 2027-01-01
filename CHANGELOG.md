@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.7.0 (2027-01-01)
+
+**Upgrade note:**
+
+- Require aiounifi 105 or newer, up from 97. Upgrade it with `python -m pip install --upgrade aiounifi`. Since release 98, aiounifi no longer writes the password in its debug log.
+
+**Inventory:**
+
+- Say that UniFi rejected the 2FA code when `totp_secret` is set but wrong. With aiounifi 98 and newer, the error asked you to configure `totp_secret` even though it was already set.
+- Say that the Network application is probably still starting when UniFi answers with a web page instead of data. The error used to be only "UniFi API request failed (ApplicationNotReady)".
+
+**Maintenance:**
+
+- Update the emulated devices in the live tests to unifi-emu 0.8.0, from its new home at oddparts/unifi-emu.
+
 ## 1.6.2 (2027-01-01)
 
 **Inventory:**

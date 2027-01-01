@@ -19,7 +19,7 @@ DOCUMENTATION = r"""
         - Lenny Shirley (@lennysh)
     requirements:
         - Python >= 3.13
-        - aiounifi >= 97 (Python library)
+        - aiounifi >= 105 (Python library)
         - aiohttp >= 3.14.5 (Python library)
         - pyotp >= 2.10.0 (Python library; required for O(totp_secret))
     description:
@@ -302,6 +302,7 @@ try:
     from aiounifi.controller import Controller
     from aiounifi.errors import (
         AiounifiException,
+        ApplicationNotReady,
         BadGateway,
         EndpointNotFound,
         Forbidden,
@@ -1554,10 +1555,20 @@ class InventoryModule(BaseInventoryPlugin, Constructable, Cacheable):
                     "check site and the permissions of the account that created the key"
                 )
             return AnsibleError("UniFi account is not authorized to read this site's inventory")
-        if isinstance(error, TwoFaTokenRequired) or (
-            isinstance(error, RequestError) and "no totp_secret configured" in str(error)
-        ):
+        if isinstance(error, TwoFaTokenRequired):
+            # aiounifi raises the same class for a missing secret and for a code UniFi rejected.
+            if self.totp_secret:
+                return AnsibleError(
+                    "UniFi rejected the 2FA code: check that totp_secret is the authenticator's shared secret "
+                    "for this account, and that this machine's clock is correct"
+                )
             return AnsibleError("2FA is required; configure totp_secret with the authenticator's shared secret")
+        if isinstance(error, ApplicationNotReady):
+            # A starting Network application answers every path with a web page. Reads were retried by now.
+            return AnsibleError(
+                "UniFi answered with something other than JSON: the Network application is probably still starting, "
+                "so try again in a few minutes. If it keeps happening, check that url points at the UniFi OS console"
+            )
         if isinstance(error, TimeoutError) or _is_timeout(error):
             return AnsibleError("UniFi API request timed out; check reachability or increase api_timeout")
         # Checked before the generic AiounifiException branch: aiounifi reports both
@@ -1692,8 +1703,9 @@ class InventoryModule(BaseInventoryPlugin, Constructable, Cacheable):
                         "UniFi rejected the login (403 Forbidden): check username and password. "
                         "The account may also be locked out or not allowed to sign in to this controller"
                     ) from None
-            # aiounifi97 recursively reauthenticates on persistent read401s, resetting
-            # its retry flag each login. Disable that path to prevent account lockouts.
+            # aiounifi logs in again when a read gets 401. Disable that: a login here is
+            # sent once per run, so a persistent 401 cannot add to the login rate limit
+            # or lock the account.
             controller.connectivity.can_retry_login = False
             reads_started = True
 
