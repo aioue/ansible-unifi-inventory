@@ -130,6 +130,8 @@ Match the error text, then fix the cause, not the symptom. Older releases word s
 | `UniFi rejected the login (403 Forbidden) ...` | Wrong username or password, account locked out, or not allowed to sign in. Check which credential source won (see Rules) |
 | `Authentication failed: check username, password, and totp_secret` | The login or a read got HTTP 401. Check the credentials and the TOTP seed. A wrong `site` reads as the site-not-found message instead (older releases show this for a wrong `site` too) |
 | `2FA is required; configure totp_secret ...` | The account has 2FA or is an SSO account. Supply the Base32 seed as `totp_secret` |
+| `UniFi rejected the 2FA code` | `totp_secret` is set but wrong for this account, or the clock on the Ansible machine is off. Do not retry in a loop: each run logs in |
+| `UniFi answered with something other than JSON` | The Network application is probably still starting (after a reboot or update). Wait a few minutes; if it persists, check `url` |
 | `Session token expired or invalid ...` | The `TOKEN` cookie expired, or an API key was passed as `token`. Use `api_key` for a key, or password login |
 | `UniFi account is not authorized to read this site's inventory` | The account lacks Network access for that site. On 1.4.1 and older a wrong password also shows this |
 | `TLS connection to the UniFi controller failed: certificate not trusted ...` | Untrusted or mismatched certificate. Trust the CA with `SSL_CERT_FILE`, or use a URL the certificate names |

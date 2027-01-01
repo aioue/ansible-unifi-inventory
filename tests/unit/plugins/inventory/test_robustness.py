@@ -10,7 +10,15 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import aiohttp
 import pytest
-from aiounifi.errors import BadGateway, Forbidden, LoginRequired, RequestError, ResponseError, ServiceUnavailable
+from aiounifi.errors import (
+    BadGateway,
+    Forbidden,
+    LoginRequired,
+    RequestError,
+    ResponseError,
+    ServiceUnavailable,
+    TwoFaTokenRequired,
+)
 from ansible.errors import AnsibleError
 from ansible.inventory.data import InventoryData
 from ansible.parsing.dataloader import DataLoader
@@ -394,9 +402,14 @@ def test_controller_errors_do_not_echo_response_bodies(plugin):
         json.loads("{")
     decoded = plugin._controller_error(caught.value)
     assert "JSONDecodeError" in str(decoded)
-    sso = plugin._controller_error(RequestError("SSO MFA required but no totp_secret configured"))
-    assert "totp_secret" in str(sso)
-    assert "SSO MFA" not in str(sso)
+    plugin.totp_secret = ""
+    missing = str(plugin._controller_error(TwoFaTokenRequired("SSO MFA required but no totp_secret configured")))
+    assert "2FA is required; configure totp_secret" in missing
+    assert "SSO MFA" not in missing
+    plugin.totp_secret = "JBSWY3DPEHPK3PXP"
+    rejected = str(plugin._controller_error(TwoFaTokenRequired("MFA token was not accepted")))
+    assert "rejected the 2FA code" in rejected and "clock" in rejected
+    assert "JBSWY3DPEHPK3PXP" not in rejected and "MFA token" not in rejected
 
 
 def test_run_async_propagates_keyboard_interrupt(plugin):
