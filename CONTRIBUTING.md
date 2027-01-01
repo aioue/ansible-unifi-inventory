@@ -17,7 +17,7 @@ The dependency installer uses `requirements-dev.txt` and installs the collection
 ## Checks
 
 ```bash
-pre-commit run --all-files  # Ruff; `pre-commit install` also runs it on each commit
+pre-commit run --all-files  # Ruff and Vulture; `pre-commit install` also runs it on each commit
 pytest tests/unit tests/integration -q
 ty check  # after pytest, which links the checkout into tests/_ansible_collections
 mkdir -p dist
@@ -33,7 +33,7 @@ Run `install-ci-dependencies.sh` first: the last two scripts copy the filtering 
 
 The sanity helper creates a fresh temporary child directory. `SANITY_ROOT`, if supplied, selects its parent; it never deletes the supplied directory. Temporary test trees remain available for inspection.
 
-CI runs Ruff, source and installed-artifact tests, the ty type check (settings in `ty.toml`), and Ansible sanity three times: with the declared minimums on Python 3.13, and with the newest releases on Python 3.14 and 3.15. Ruff is pinned in `.pre-commit-config.yaml` and ty in `requirements-dev.txt`, so every run and your checkout use the same ones. Add tests for changed behaviour, update the plugin's `DOCUMENTATION` block for options, and record user-visible changes in `CHANGELOG.md`.
+CI runs Ruff, Vulture (unused code in the plugin), source and installed-artifact tests, the ty type check (settings in `ty.toml`), and Ansible sanity three times: with the declared minimums on Python 3.13, and with the newest releases on Python 3.14 and 3.15. Ruff and Vulture are pinned in `.pre-commit-config.yaml` and ty in `requirements-dev.txt`, so every run and your checkout use the same ones. Add tests for changed behaviour, update the plugin's `DOCUMENTATION` block for options, and record user-visible changes in `CHANGELOG.md`.
 
 Do not commit secrets, live inventory files, or `.env` files. Collection content uses GPL-3.0-or-later.
 

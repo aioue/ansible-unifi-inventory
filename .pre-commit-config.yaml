@@ -7,3 +7,16 @@ repos:
       - id: ruff-check
         args: [--fix]
       - id: ruff-format
+  - repo: https://github.com/jendrikseipp/vulture
+    # Unused functions, methods and arguments, which no other check reports. It scans
+    # the plugin without the tests: code that only a test calls is dead too. It matches
+    # by name, so it misses dead code whose name the plugin uses for something else.
+    rev: v2.17
+    hooks:
+      - id: vulture
+        files: ^plugins/
+        pass_filenames: false
+        args:
+          # The first four are read by Ansible; the last is set on an aiounifi object.
+          - --ignore-names=DOCUMENTATION,EXAMPLES,InventoryModule,NAME,can_retry_login
+          - plugins

@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.7.1 (2027-01-01)
+
+The inventory works the same as in 1.7.0.
+
+**Maintenance:**
+
+- Remove an unused logger and a duplicate timeout check from the plugin.
+- Check the plugin for unused code with Vulture, and for likely bugs with Ruff's `B` rules, on every pull request.
+
 ## 1.7.0 (2027-01-01)
 
 **Upgrade note:**

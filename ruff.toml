@@ -7,7 +7,7 @@ target-version = "py313"
 "tests/live/stack/*.py" = "py39"
 
 [lint]
-select = ["E", "F", "I", "UP", "SIM"]
+select = ["E", "F", "I", "UP", "SIM", "B"]
 ignore = [
     "E402",
     "SIM105",
