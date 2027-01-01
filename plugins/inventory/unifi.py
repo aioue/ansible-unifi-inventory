@@ -273,7 +273,6 @@ import hashlib
 import importlib.metadata
 import ipaddress
 import json
-import logging
 import math
 import os
 import re
@@ -429,8 +428,6 @@ def _dependency_import_error() -> AnsibleError:
 
 
 VALID_PLUGIN_NAMES = ("aioue.network.unifi",)
-
-logger = logging.getLogger(__name__)
 
 
 def sanitize_group_name(name: str) -> str:
@@ -676,19 +673,6 @@ def _reported_attribute(item: Any, name: str, raw_key: str | None = None) -> Any
     return raw_dict[raw_key]
 
 
-def _is_timeout(error: BaseException) -> bool:
-    """True when an aiounifi wrapper hid an HTTP or asyncio timeout."""
-    seen: set[int] = set()
-    current: BaseException | None = error
-    while current is not None and id(current) not in seen:
-        if isinstance(current, TimeoutError):
-            return True
-        seen.add(id(current))
-        # `raise RequestError(...) from None` clears __cause__ but leaves __context__.
-        current = current.__cause__ or current.__context__
-    return False
-
-
 def _in_chain(error: BaseException, kinds: tuple) -> bool:
     """True when the exception or anything in its cause/context chain is one of kinds.
 
@@ -701,6 +685,7 @@ def _in_chain(error: BaseException, kinds: tuple) -> bool:
         if isinstance(current, kinds):
             return True
         seen.add(id(current))
+        # `raise RequestError(...) from None` clears __cause__ but leaves __context__.
         current = current.__cause__ or current.__context__
     return False
 
@@ -1569,7 +1554,7 @@ class InventoryModule(BaseInventoryPlugin, Constructable, Cacheable):
                 "UniFi answered with something other than JSON: the Network application is probably still starting, "
                 "so try again in a few minutes. If it keeps happening, check that url points at the UniFi OS console"
             )
-        if isinstance(error, TimeoutError) or _is_timeout(error):
+        if _in_chain(error, (TimeoutError,)):
             return AnsibleError("UniFi API request timed out; check reachability or increase api_timeout")
         # Checked before the generic AiounifiException branch: aiounifi reports both
         # as a bare RequestError, which would otherwise read as an opaque failure.
