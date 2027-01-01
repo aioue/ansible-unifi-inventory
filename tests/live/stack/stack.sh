@@ -33,7 +33,7 @@ TARGET_DIR="/var/lib/unifi-live"
 
 # Software UniFi devices that inform and get adopted like hardware. Pinned by
 # release and digest, so a rebuilt tag shows up as a change here.
-EMU_IMAGE="ghcr.io/jamesbraid/unifi-emu:0.6.1@sha256:6dbc4ebe7d1a965b4721b6e330aa238d5fd995cfb2c9c418164fba0219b55ceb"
+EMU_IMAGE="ghcr.io/oddparts/unifi-emu:0.8.0@sha256:f0a3bf4977835a2ff684ddbaedfdbb0c2c94587d6d6e20b21126a7d00f3ae0d8"
 EMU_NAME="unifi-live-emu"
 # The emulator informs to informproxy.py on this port, which adds the clients in
 # clients.json and forwards to the console's inform port, 8080.
