@@ -58,7 +58,7 @@ updates:
     commit-message:
       prefix: chore
       include: scope
-  # The ruff hook in .pre-commit-config.yaml, which is the ruff CI runs. This
+  # The Ruff and Vulture hooks in .pre-commit-config.yaml, which CI runs. This
   # ecosystem takes default-days only.
   - package-ecosystem: pre-commit
     directory: /

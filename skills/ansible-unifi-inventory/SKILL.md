@@ -156,4 +156,4 @@ Collect: `ansible-galaxy collection list aioue.network`, `ansible --version`, `p
 
 ## Changing the plugin
 
-Only when working in a checkout of aioue/ansible-unifi-inventory: the code is in `plugins/inventory/unifi.py`. Follow `CONTRIBUTING.md`: Ruff, `pytest tests/unit tests/integration -q`, the artifact test and `ansible-test sanity`. Update the `DOCUMENTATION` block for any option change and add a `CHANGELOG.md` entry for anything a user would notice. Tests use a fake controller; never point them at a real one.
+Only when working in a checkout of aioue/ansible-unifi-inventory: the code is in `plugins/inventory/unifi.py`. Follow `CONTRIBUTING.md`: Ruff and Vulture, `pytest tests/unit tests/integration -q`, the artifact test and `ansible-test sanity`. Update the `DOCUMENTATION` block for any option change and add a `CHANGELOG.md` entry for anything a user would notice. Tests use a fake controller; never point them at a real one.
