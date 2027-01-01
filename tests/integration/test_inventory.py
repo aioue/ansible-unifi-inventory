@@ -62,6 +62,8 @@ def controller(tmp_path):
         status=200,
         # Status of GET /, which UniFi OS detection reads before any login.
         root_status=200,
+        # How many GET / requests answer 503 before root_status applies.
+        transient_roots=0,
         login_status=None,
         transient_reads=0,
         malformed=False,
@@ -97,6 +99,9 @@ def controller(tmp_path):
         if state.api_key is not None and request.headers.get("X-API-KEY") != state.api_key:
             return web.json_response({}, status=401)
         if request.path == "/":
+            if state.transient_roots:
+                state.transient_roots -= 1
+                return web.Response(text="starting", status=503)
             if state.root_status != 200:
                 return web.Response(text="not found", status=state.root_status)
             return web.Response(text="UniFi OS")
@@ -614,6 +619,43 @@ def test_read_retries_preserve_login(controller, inventory_cli):
     assert sum(path.endswith("/stat/sta") for _method, path, _cookie in controller.requests) == 2
 
 
+@pytest.mark.parametrize("credentials", ["password", "token", "api_key"])
+def test_detection_is_retried_for_every_credential(controller, inventory_cli, credentials):
+    # GET / is a plain read before any login, so a 503 there is retried like any other read.
+    controller.transient_roots = 1
+    controller.api_key = API_KEY if credentials == "api_key" else None
+    options = {
+        "password": {},
+        "token": dict(token=controller.token, username=None, password=None),
+        "api_key": dict(api_key=API_KEY, username=None, password=None),
+    }[credentials]
+    result, hosts = inventory_cli(**options)
+    assert result.returncode == 0, result.stderr
+    assert len(hosts) == 2
+    assert sum(path == "/" for _method, path, _cookie in controller.requests) == 2
+    assert controller.logins == (1 if credentials == "password" else 0)
+
+
+def test_login_is_never_retried(controller, inventory_cli):
+    # Repeated logins can lock out the account, so a 503 from the login itself is final.
+    controller.login_status = 503
+    result, _hosts = inventory_cli()
+    assert result.returncode != 0
+    assert controller.logins == 1
+
+
+@pytest.mark.parametrize("option", ["username", "password"])
+def test_templated_number_credential_is_refused_without_its_value(controller, inventory_cli, tmp_path, option):
+    # YAML reads an unquoted 0123456 as the octal number 42798, which is not the password.
+    (tmp_path / "secrets.yml").write_text("value: 0123456\n")
+    lookup = "{{ (lookup('ansible.builtin.file', 'secrets.yml') | from_yaml).value }}"
+    result, _hosts = inventory_cli(**{option: lookup})
+    assert result.returncode != 0
+    assert f"{option} must be a string" in result.stderr
+    assert "42798" not in result.stderr and "0123456" not in result.stderr
+    assert not controller.requests
+
+
 def test_read_unauthorized_does_not_reauthenticate(controller, inventory_cli):
     controller.status = 401
     result, _hosts = inventory_cli()
@@ -728,12 +770,15 @@ def test_https_port_answering_404_names_the_url(controller, inventory_cli, crede
     assert controller.logins == 0
 
 
-def test_non_200_detection_without_404_still_says_not_unifi_os(controller, inventory_cli):
-    # Without a login, detection finishing with no 404 reaches the UniFi OS check.
+@pytest.mark.parametrize("credentials", ["password", "token"])
+def test_non_200_detection_without_404_still_says_not_unifi_os(controller, inventory_cli, credentials):
     controller.root_status = 204
-    result, _hosts = inventory_cli(token=controller.token, username=None, password=None)
+    options = {} if credentials == "password" else dict(token=controller.token, username=None, password=None)
+    result, _hosts = inventory_cli(**options)
     assert result.returncode != 0
     assert "This plugin requires a UniFi OS controller" in result.stderr
+    # The password is not sent to a host that is not UniFi OS.
+    assert all(method == "GET" for method, _path, _cookie in controller.requests)
 
 
 def test_unreachable_controller_is_reported_as_a_connection_failure(inventory_cli):

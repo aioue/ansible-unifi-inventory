@@ -174,7 +174,7 @@ def controller_for_fetch(mock_controller_cls, **connectivity):
     controller = mock_controller_cls.return_value
     controller.connectivity.check_unifi_os = AsyncMock()
     controller.connectivity.is_unifi_os = True
-    controller.login = AsyncMock()
+    controller.connectivity.login = AsyncMock()
     controller.clients = SimpleNamespace(items=lambda: [], api_request=None)
     controller.devices = SimpleNamespace(items=lambda: [], api_request=None)
     controller.request = AsyncMock(return_value={"data": []})
@@ -225,7 +225,7 @@ def test_fetch_sends_the_key_as_a_session_header_and_never_logs_in(mock_session_
     plugin._run_async(plugin._fetch_from_controller())
 
     assert mock_session_cls.call_args.kwargs["headers"] == {"X-API-KEY": KEY}
-    controller.login.assert_not_awaited()
+    controller.connectivity.login.assert_not_awaited()
     controller.connectivity.check_unifi_os.assert_awaited_once()
     assert controller.connectivity.can_retry_login is False
     session.cookie_jar.update_cookies.assert_not_called()
@@ -297,7 +297,7 @@ def test_no_failure_with_a_key_carries_the_key_text(mock_session_cls, mock_contr
         assert "Authentication failed" not in str(error)
     if isinstance(failure, (Forbidden, NoPermission)):
         assert "UniFi API key is not authorized to read this site's inventory (403 Forbidden)" in str(error)
-    controller.login.assert_not_awaited()
+    controller.connectivity.login.assert_not_awaited()
 
 
 @patch(f"{MODULE}.HAS_AIOUNIFI", True)

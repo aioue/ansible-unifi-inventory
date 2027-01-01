@@ -492,10 +492,9 @@ def aiohttp_connector_ssl(validate_certs: bool):
     When validation is disabled, return C(False) explicitly so aiohttp does not
     use the default SSL context, which can still verify certificates when
     C(REQUESTS_CA_BUNDLE) or C(SSL_CERT_FILE) is set in the environment.
+    C(True) is the default context; aiohttp deprecates C(None) for it.
     """
-    if validate_certs:
-        return None
-    return False
+    return bool(validate_certs)
 
 
 def aiounifi_configuration_ssl_context(validate_certs: bool):
@@ -859,7 +858,15 @@ class InventoryModule(BaseInventoryPlugin, Constructable, Cacheable):
         if value is None:
             return None
         if self.templar.is_template(value):
-            return self.templar.template(value)
+            value = self.templar.template(value)
+            # Templates keep the YAML type. An unquoted numeric password in a secrets
+            # file arrives as a number, and a leading zero makes it octal (0123 is 83),
+            # so converting it back could send a wrong password. Never echo the value.
+            if value is not None and not isinstance(value, str):
+                raise AnsibleError(
+                    f"{option_name} must be a string, but its template gave another type; "
+                    "put quotes around the value where it is defined"
+                )
         return value
 
     def _validate_options(self) -> None:
@@ -1664,15 +1671,19 @@ class InventoryModule(BaseInventoryPlugin, Constructable, Cacheable):
                 totp_secret=self.totp_secret or None,
             )
             controller = Controller(config)
-            if self.api_key or self.token:
-                # No login. Detection selects /proxy/network and clears cookies, so set TOKEN afterwards.
-                await self._read_with_retry(controller.connectivity.check_unifi_os)
-                if self.token:
-                    session.cookie_jar.update_cookies({"TOKEN": self.token}, URL(self.url))
-            else:
+            # Detection selects /proxy/network and clears cookies, so it comes before the
+            # TOKEN cookie and the login. It is a plain read, so it is retried for every
+            # method. Controller.login() would repeat it without a retry, which is why the
+            # password path below calls connectivity.login().
+            await self._read_with_retry(controller.connectivity.check_unifi_os)
+            if not controller.connectivity.is_unifi_os:
+                raise AnsibleError("This plugin requires a UniFi OS controller")
+            if self.token:
+                session.cookie_jar.update_cookies({"TOKEN": self.token}, URL(self.url))
+            elif not self.api_key:
                 # Repeating login can lock out the account; retries are restricted to reads.
                 try:
-                    await controller.login()
+                    await controller.connectivity.login()
                 except Forbidden:
                     # UniFi OS answers a wrong username or password with 403, so the
                     # read-time wording ("not authorized to read this site") would
@@ -1684,8 +1695,6 @@ class InventoryModule(BaseInventoryPlugin, Constructable, Cacheable):
             # aiounifi97 recursively reauthenticates on persistent read401s, resetting
             # its retry flag each login. Disable that path to prevent account lockouts.
             controller.connectivity.can_retry_login = False
-            if not controller.connectivity.is_unifi_os:
-                raise AnsibleError("This plugin requires a UniFi OS controller")
             reads_started = True
 
             if fetch_clients:
