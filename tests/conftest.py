@@ -1,4 +1,4 @@
-"""Make the local aioue.network collection importable for unit tests."""
+"""Make the local aioue.network collection importable for every suite, also when one runs alone."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ import os
 import sys
 from pathlib import Path
 
-COLLECTION_ROOT = Path(__file__).resolve().parents[2]
+COLLECTION_ROOT = Path(__file__).resolve().parents[1]
 FAKE_COLLECTIONS = COLLECTION_ROOT / "tests" / "_ansible_collections"
 TARGET = FAKE_COLLECTIONS / "ansible_collections" / "aioue" / "network"
 

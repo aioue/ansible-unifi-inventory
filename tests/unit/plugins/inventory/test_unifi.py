@@ -75,7 +75,7 @@ def test_mac_to_hostname() -> None:
 @pytest.mark.parametrize(
     ("validate_certs", "expected"),
     [
-        (True, None),
+        (True, True),
         (False, False),
     ],
 )

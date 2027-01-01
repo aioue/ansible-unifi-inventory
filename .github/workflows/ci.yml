@@ -21,8 +21,25 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Once, not per leg: the result does not depend on the Python or the libraries.
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.14"
+      - name: Ruff lint and format
+        run: |
+          python -m pip install "$(grep '^pre-commit' requirements-dev.txt)"
+          pre-commit run --all-files --show-diff-on-failure
   checks:
     runs-on: ubuntu-latest
+    # A leg takes about 3 minutes. The default is 6 hours, which a hung test would use up.
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -48,10 +65,6 @@ jobs:
         env:
           DEPENDENCIES: ${{ matrix.dependencies }}
         run: bash .github/scripts/install-ci-dependencies.sh "$DEPENDENCIES"
-      - name: Ruff lint and format
-        run: |
-          ruff check .
-          ruff format --check .
       - name: Run source tests
         run: pytest tests/unit tests/integration -q
       # After the tests: their conftest links this checkout into
@@ -76,11 +89,13 @@ jobs:
         run: ansible-test sanity --local --python "$PYTHON_VERSION" --color no
   # Keep the existing branch-protection check name while testing every leg.
   test:
-    needs: checks
+    needs: [lint, checks]
     if: always()
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
-      - name: Require every matrix job to pass
+      - name: Require lint and every matrix job to pass
         env:
+          LINT_RESULT: ${{ needs.lint.result }}
           CHECK_RESULT: ${{ needs.checks.result }}
-        run: test "$CHECK_RESULT" = success
+        run: test "$LINT_RESULT" = success && test "$CHECK_RESULT" = success

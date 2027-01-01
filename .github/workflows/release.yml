@@ -20,6 +20,7 @@ jobs:
   release:
     needs: live
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions:
       contents: write # gh creates the GitHub release and attaches the tested archive.
     steps:
@@ -60,9 +61,7 @@ jobs:
       - name: Install declared dependencies
         run: bash .github/scripts/install-ci-dependencies.sh minimum
       - name: Ruff lint and format
-        run: |
-          ruff check .
-          ruff format --check .
+        run: pre-commit run --all-files --show-diff-on-failure
       - name: Run source tests
         run: pytest tests/unit tests/integration -q
       # After the tests, as in ci.yml: their conftest links this checkout into
