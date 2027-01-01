@@ -20,6 +20,8 @@ ALLOWED_ROOTS = {
     "inventory",
     "tests",
 }
+# Exact, because people keep local inventories with credentials in this directory.
+ALLOWED_INVENTORY = {"inventory", "inventory/.env.example", "inventory/unifi.yaml"}
 REQUIRED = {"MANIFEST.json", "FILES.json", "plugins/inventory/unifi.py", "meta/runtime.yml", "README.md"}
 
 
@@ -37,6 +39,8 @@ def main() -> None:
                 or part in {"ansible_collections", "_ansible_collections", "__pycache__"}
                 for part in path.parts
             ):
+                raise SystemExit(f"Unexpected artifact member: {member.name}")
+            if path.parts[0] == "inventory" and str(path) not in ALLOWED_INVENTORY:
                 raise SystemExit(f"Unexpected artifact member: {member.name}")
             names.append(str(path))
         if len(names) != len(set(names)):

@@ -63,8 +63,15 @@ issues: https://github.com/aioue/ansible-unifi-inventory/issues
 # and '.git' are always filtered. Mutually exclusive with 'manifest'
 build_ignore:
   - ansible.cfg.example
+  # Local inventories and .env files hold credentials (.gitignore lists the same
+  # ones). A pattern matches the whole relative path, so a bare name covers only
+  # the top directory. check-artifact.py also refuses them.
   - inventory.yaml
+  - '*/inventory.yaml'
+  - '*.local.unifi.yml'
+  - '*.local.unifi.yaml'
   - .env
+  - '*/.env'
   - '*.tar.gz'
   - dist
   - .pytest_cache
