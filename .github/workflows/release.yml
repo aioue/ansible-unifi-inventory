@@ -60,7 +60,7 @@ jobs:
           python-version: "3.14"
       - name: Install declared dependencies
         run: bash .github/scripts/install-ci-dependencies.sh minimum
-      - name: Ruff lint and format
+      - name: Ruff and Vulture
         run: pre-commit run --all-files --show-diff-on-failure
       - name: Run source tests
         run: pytest tests/unit tests/integration -q
