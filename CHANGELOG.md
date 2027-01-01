@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.6.2 (2027-01-01)
 
 **Inventory:**
 
@@ -14,6 +14,7 @@
 - Install the filtering collection for CI from GitHub, so a Galaxy outage no longer fails every check.
 - Pin Ruff in one place, `.pre-commit-config.yaml`, and run it through pre-commit in CI.
 - Set time limits on the CI, CodeQL and release jobs.
+- Let each test suite run on its own in a fresh checkout.
 
 ## 1.6.1 (2026-12-19)
 

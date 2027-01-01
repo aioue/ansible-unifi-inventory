@@ -18,7 +18,6 @@ with, then one inventory run per authentication method.
 from __future__ import annotations
 
 import http.client
-import importlib.util
 import json
 import os
 import subprocess
@@ -38,13 +37,6 @@ ROOT = STACK.parents[2]
 sys.path.insert(0, str(STACK))
 
 from client import Console  # noqa: E402
-
-# The unit suite's conftest links this checkout in as the aioue.network
-# collection (or selects an installed build). The live job runs only this
-# directory, so it loads that setup itself rather than copying it.
-_collection_setup = importlib.util.spec_from_file_location("unit_conftest", ROOT / "tests/unit/conftest.py")
-assert _collection_setup is not None and _collection_setup.loader is not None
-_collection_setup.loader.exec_module(importlib.util.module_from_spec(_collection_setup))
 
 KEYS = (
     "UNIFI_LIVE_URL",
