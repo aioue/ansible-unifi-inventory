@@ -58,8 +58,8 @@ updates:
     commit-message:
       prefix: chore
       include: scope
-  # The ruff hook in .pre-commit-config.yaml, which had fallen behind the ruff
-  # CI runs. This ecosystem takes default-days only.
+  # The ruff hook in .pre-commit-config.yaml, which is the ruff CI runs. This
+  # ecosystem takes default-days only.
   - package-ecosystem: pre-commit
     directory: /
     schedule:

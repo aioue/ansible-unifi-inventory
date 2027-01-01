@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+**Inventory:**
+
+- Retry the first request to the controller when you use a username and password. A dropped connection or a 502 or 503 there used to stop the run at once; an API key or a token already had the retry. The login itself is still sent only once, so it cannot lock the account.
+- Check that the controller runs UniFi OS before sending the username and password.
+- Stop with a clear error when a template gives a number for `username`, `password` or another connection option. YAML reads an unquoted `0123` as 83, so the controller rejected the login and the error blamed the password. Put quotes around the value.
+
+**Maintenance:**
+
+- Keep local inventory files with credentials out of a collection you build yourself. Published releases are built from a clean checkout and never had them.
+- Install the filtering collection for CI from GitHub, so a Galaxy outage no longer fails every check.
+- Pin Ruff in one place, `.pre-commit-config.yaml`, and run it through pre-commit in CI.
+- Set time limits on the CI, CodeQL and release jobs.
+
 ## 1.6.1 (2026-12-19)
 
 **Documentation:**

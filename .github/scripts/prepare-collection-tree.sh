@@ -11,6 +11,14 @@ case "$SANITY_PARENT/" in
 esac
 SANITY_TREE="$(mktemp -d "$SANITY_PARENT/unifi-sanity.XXXXXX")"
 
+# The release install-ci-dependencies.sh chose, so sanity runs against the same one
+# as the tests and needs no Galaxy request.
+FILTERING=tests/_ansible_collections/ansible_collections/community
+if [ ! -d "$ROOT/$FILTERING/library_inventory_filtering_v1" ]; then
+  echo "Run .github/scripts/install-ci-dependencies.sh first: $FILTERING is missing" >&2
+  exit 1
+fi
+
 cd "$ROOT"
 mkdir -p "$SANITY_TREE/ansible_collections/aioue"
 rsync -a \
@@ -28,8 +36,7 @@ rsync -a \
   --exclude '*.tar.gz' \
   ./ "$SANITY_TREE/ansible_collections/aioue/network/"
 
-ANSIBLE_COLLECTIONS_PATH="$SANITY_TREE" ansible-galaxy collection install community.library_inventory_filtering_v1 \
-  -p "$SANITY_TREE"
+cp -R "$FILTERING" "$SANITY_TREE/ansible_collections/"
 
 git -C "$SANITY_TREE" init -q
 git -C "$SANITY_TREE" add -A
